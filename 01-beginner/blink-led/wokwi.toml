@@ -1,0 +1,7 @@
+# Wokwi Simulation Configuration
+# For the blink-led project
+
+[wokwi]
+version = 1
+firmware = ".pio/build/esp32/firmware.bin"
+elf = ".pio/build/esp32/firmware.elf"
