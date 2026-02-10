@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.Python
+venv/
+env/
+
+# PlatformIO
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# Build files
+*.bin
+*.elf
+*.map
+build/
+
+# ESP32 specific
+sdkconfig
+sdkconfig.old
+
+# Credentials
+.env
+secrets.h
+credentials.h
+wifi_config.h
+
+# IoT data
+data/
+logs/
+*.csv
+*.db
+
+# MQTT certificates
+certs/
+*.pem
+*.crt
+*.key
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
