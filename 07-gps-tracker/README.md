@@ -11,6 +11,7 @@ Track vehicles, pets, assets with GPS, LoRa, WiFi, or cellular connectivity!
 ### What You'll Build
 
 A complete GPS tracking system with:
+
 - Real-time location tracking
 - Web dashboard showing map
 - Historical route playback
@@ -364,6 +365,7 @@ void handleLocation() {
 - Responsive design (mobile-friendly)
 
 **To use**:
+
 1. Upload code to ESP32
 2. Open Serial Monitor to get IP address
 3. Open browser to `http://192.168.x.x` (ESP32's IP)
@@ -729,12 +731,14 @@ void sendAlert(String message) {
 ### Blynk App (Easiest)
 
 **Steps**:
+
 1. Download Blynk app (iOS/Android)
 2. Create project, get Auth Token
 3. Add Map widget
 4. Add Value displays (lat, lng, speed)
 
 **Code**:
+
 ```cpp
 #include <BlynkSimpleEsp32.h>
 

@@ -83,6 +83,7 @@ ILI9341, ST7789, and advanced graphics programming!
 ### SPI Connection (ILI9341 Example)
 
 **TFT Display pins**:
+
 | TFT Pin | Function | ESP32 Pin | Notes |
 |---------|----------|-----------|-------|
 | VCC | Power | 3.3V or 5V | Check display voltage! |
@@ -97,6 +98,7 @@ ILI9341, ST7789, and advanced graphics programming!
 | T_CS | Touch CS | GPIO 15 | If touchscreen |
 
 **Wiring diagram**:
+
 ```
 ESP32          TFT Display
 ------         -----------
@@ -126,6 +128,7 @@ GPIO 15 -----> T_CS (if touchscreen)
 - ✅ Active development
 
 **Installation**:
+
 1. Arduino IDE → Library Manager
 2. Search "TFT_eSPI"
 3. Install by Bodmer
@@ -141,6 +144,7 @@ GPIO 15 -----> T_CS (if touchscreen)
 - PlatformIO: `.pio/libdeps/<env>/TFT_eSPI/User_Setup.h`
 
 **Example for ILI9341**:
+
 ```cpp
 // Define display driver
 #define ILI9341_DRIVER
@@ -218,6 +222,7 @@ tft.setRotation(3);  // Landscape inverted
 ### Colors (RGB565 Format)
 
 **Predefined colors**:
+
 ```cpp
 TFT_BLACK       TFT_NAVY        TFT_DARKGREEN
 TFT_DARKCYAN    TFT_MAROON      TFT_PURPLE
@@ -229,6 +234,7 @@ TFT_PINK        TFT_SKYBLUE     TFT_VIOLET
 ```
 
 **Custom colors** (RGB565):
+
 ```cpp
 // RGB888 (8-bit each) → RGB565 (5-6-5 bits)
 uint16_t color = tft.color565(255, 128, 64);  // Orange
@@ -589,11 +595,13 @@ void displayCurrentTemp(float temp) {
 **Tool**: LCD Image Converter (online or software)
 
 **Steps**:
+
 1. Prepare image (resize to fit display, e.g., 100×100)
 2. Convert to RGB565 format
 3. Export as C array
 
 **Example** (100×100 image):
+
 ```cpp
 const uint16_t logoImage[10000] PROGMEM = {
     0x0000, 0x0000, 0xFFFF, 0xFFFF, ...  // 10,000 pixels
@@ -649,6 +657,7 @@ void drawJpeg(const char *filename, int x, int y) {
 - Smooth animations
 
 **Example**:
+
 ```cpp
 TFT_eSprite sprite = TFT_eSprite(&tft);
 
@@ -679,6 +688,7 @@ void loop() {
 ### DMA (Direct Memory Access)
 
 **Enable DMA** for ultra-fast transfers:
+
 ```cpp
 // In User_Setup.h
 #define DMA_ENABLE

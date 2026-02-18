@@ -11,6 +11,7 @@ Build professional audio streaming devices with web interface!
 ### What You'll Build
 
 Complete audio streaming systems:
+
 - Internet radio player (20,000+ stations)
 - Bluetooth speaker
 - Spotify Connect receiver
@@ -88,6 +89,7 @@ Audio Out    → Connect to amplifier or headphones (3.5mm jack)
 ### Install ESP32-audioI2S Library
 
 **Arduino Library Manager**:
+
 1. Sketch → Include Library → Manage Libraries
 2. Search "ESP32-audioI2S" (by schreibfaul1)
 3. Install
@@ -597,6 +599,7 @@ void connection_state_callback(esp_a2d_connection_state_t state, void *ptr) {
 ```
 
 **Usage**:
+
 1. Upload code
 2. On phone: Settings → Bluetooth → Pair "ESP32 Speaker"
 3. Play music from any app (Spotify, YouTube, etc.)
@@ -825,11 +828,13 @@ void audio_showstreamtitle(const char *info) {
 ### Use Sinric Pro (Free)
 
 **Steps**:
+
 1. Sign up at https://sinric.pro/
 2. Create Smart Speaker device
 3. Link to Alexa/Google Home app
 
 **Code**:
+
 ```cpp
 #include <SinricPro.h>
 #include <SinricProSpeaker.h>
@@ -919,6 +924,7 @@ void loop() {
 - 5× Slave ESP32 (receive audio via ESP-NOW, synchronized playback)
 
 **Synchronization**:
+
 ```cpp
 // Master: Broadcast timestamp + audio chunks
 esp_now_send(broadcast_address, audio_chunk, chunk_size);

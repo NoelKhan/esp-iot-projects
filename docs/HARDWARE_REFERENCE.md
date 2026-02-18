@@ -3,6 +3,7 @@
 ## 📌 GPIO Pinouts
 
 ### ESP32-WROOM-32 (30-pin DevKit)
+
 ```
          ┌─────────────────┐
     EN  ─┤1              30├─ GND
@@ -24,6 +25,7 @@
 ```
 
 ### ESP32-S3 DevKit
+
 ```
          ┌─────────────────┐
    3.3V ─┤1              44├─ GND
@@ -51,6 +53,7 @@
 ```
 
 ### ESP8266 NodeMCU v3
+
 ```
          ┌─────────────────┐
      A0 ─┤1              30├─ D0 (GPIO16)
@@ -74,6 +77,7 @@
 ## 🔌 Common Wiring Diagrams
 
 ### I2C Devices (OLED, BME280, etc.)
+
 ```
 ESP32/ESP8266         I2C Device
 ─────────────         ──────────
@@ -84,6 +88,7 @@ SCL (22/D1) ─────────── SCL
 ```
 
 ### SPI Devices (SD Card, TFT Display)
+
 ```
 ESP32                  SPI Device
 ─────                  ──────────
@@ -96,6 +101,7 @@ GPIO5       ─────────── CS/SS
 ```
 
 ### RFID RC522
+
 ```
 ESP32          RC522
 ─────          ─────
@@ -109,6 +115,7 @@ GPIO18 ─────── SCK
 ```
 
 ### GPS Module (NEO-6M)
+
 ```
 ESP32          GPS
 ─────          ───
@@ -119,6 +126,7 @@ GPIO17 ─────── RX
 ```
 
 ### RS485 Module (MAX485)
+
 ```
 ESP32          MAX485
 ─────          ──────
@@ -131,6 +139,7 @@ GPIO4  ──┬──── DE
 ```
 
 ### NeoPixel (WS2812B)
+
 ```
 ESP32          NeoPixel
 ─────          ────────
@@ -151,6 +160,7 @@ GPIO4 ──330Ω── DIN
 ## 📡 Communication Protocols
 
 ### UART
+
 ```cpp
 // ESP32 - 3 UARTs
 Serial   (RX=3, TX=1)    // USB/Debug
@@ -163,6 +173,7 @@ Serial1  (TX=2 only)     // Debug output
 ```
 
 ### I2C Addresses (Common Devices)
+
 | Device       | Address(es)   |
 |--------------|---------------|
 | SSD1306 OLED | 0x3C, 0x3D    |
@@ -175,6 +186,7 @@ Serial1  (TX=2 only)     // Debug output
 | DS3231 RTC   | 0x68          |
 
 ### SPI Modes
+
 ```cpp
 SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
 // MODE0: CPOL=0, CPHA=0 (most common)
@@ -186,6 +198,7 @@ SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
 ## 🔋 Battery Calculations
 
 ### LiPo Battery Runtime
+
 ```
 Runtime (hours) = Battery Capacity (mAh) / Average Current (mA)
 
@@ -202,6 +215,7 @@ With Deep Sleep (wake every 5 min):
 ```
 
 ### Solar Panel Sizing
+
 ```
 Panel Output = Panel Wattage × Sun Hours × Efficiency (0.7)
 Required = Daily Consumption × Safety Factor (1.5)
@@ -215,6 +229,7 @@ Example:
 ## 🛠️ Troubleshooting Common Issues
 
 ### WiFi Connection Problems
+
 1. Check SSID/password (case-sensitive)
 2. Ensure 2.4GHz network (ESP doesn't support 5GHz)
 3. Check signal strength: `WiFi.RSSI()`
@@ -222,6 +237,7 @@ Example:
 5. Reset WiFi settings: `WiFi.disconnect(true, true)`
 
 ### I2C Device Not Found
+
 1. Run I2C scanner to find address
 2. Check wiring (SDA/SCL swapped?)
 3. Add pull-up resistors (4.7K to VCC)
@@ -229,6 +245,7 @@ Example:
 5. Try slower speed: `Wire.setClock(100000)`
 
 ### SPI Communication Fails
+
 1. Verify CS pin is correctly toggled
 2. Check MOSI/MISO aren't swapped
 3. Confirm SPI mode matches device
@@ -236,6 +253,7 @@ Example:
 5. Check voltage levels
 
 ### Upload Fails
+
 1. Hold BOOT button during upload
 2. Try different USB cable
 3. Install correct drivers (CP210x or CH340)
@@ -243,6 +261,7 @@ Example:
 5. Check COM port permissions
 
 ### Brownout/Restart Issues
+
 1. Use adequate power supply (5V 2A)
 2. Add 470µF capacitor near ESP
 3. Disable brownout in code (not recommended)

@@ -1,4 +1,5 @@
 # Wokwi Simulator Configuration
+
 # Test ESP32 projects without hardware!
 
 ## What is Wokwi?
@@ -85,11 +86,13 @@ elf = ".pio/build/esp32/firmware.elf"
 ## Available Simulated Parts
 
 ### Boards
+
 - `board-esp32-devkit-c-v4` - ESP32 DevKit
 - `board-esp32-s2-devkitm-1` - ESP32-S2
 - `board-esp32-s3-devkitc-1` - ESP32-S3
 
 ### Sensors
+
 - `wokwi-dht22` - Temperature/Humidity
 - `wokwi-pir-motion-sensor` - Motion Sensor
 - `wokwi-hc-sr04` - Ultrasonic Distance
@@ -98,6 +101,7 @@ elf = ".pio/build/esp32/firmware.elf"
 - `wokwi-analog-joystick` - Joystick
 
 ### Output
+
 - `wokwi-led` - Simple LED
 - `wokwi-rgb-led` - RGB LED
 - `wokwi-neopixel` - Addressable LED
@@ -107,11 +111,13 @@ elf = ".pio/build/esp32/firmware.elf"
 - `wokwi-ssd1306` - OLED Display
 
 ### Input
+
 - `wokwi-pushbutton` - Button
 - `wokwi-slide-switch` - Switch
 - `wokwi-membrane-keypad` - 4x4 Keypad
 
 ### Communication
+
 - `wokwi-hc-05` - Bluetooth Module (simulated)
 - Serial Terminal (built-in)
 
