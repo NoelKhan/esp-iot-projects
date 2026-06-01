@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # ESP-IDF & PlatformIO Tools Setup Script
 # Run this on your Mac to set up the development environment
 

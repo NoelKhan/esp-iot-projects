@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Set up InfluxDB and Grafana with Docker
 # For local IoT data visualization
 

@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Local MQTT Broker Setup with Docker
 # For testing IoT projects locally
 
