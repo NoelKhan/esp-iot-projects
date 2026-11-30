@@ -1,138 +1,163 @@
 /**
- * Telegram Bot for Remote Monitoring & Control
- * Get notifications and control your ESP from anywhere!
- * 
- * Setup:
- * 1. Message @BotFather on Telegram
- * 2. Create new bot with /newbot
- * 3. Copy the token
- * 4. Get your chat ID from @userinfobot
+ * Telegram Bot Integration
+ * Control ESP32 via Telegram messages
+ * Receive alerts and sensor data
  */
 
 #include <Arduino.h>
+#include <WiFi.h>
 #include <WiFiClientSecure.h>
-
-#ifdef ESP32
-  #include <WiFi.h>
-#elif defined(ESP8266)
-  #include <ESP8266WiFi.h>
-#endif
-
 #include <UniversalTelegramBot.h>
-#include <ArduinoJson.h>
 
 // ============ CONFIGURATION ============
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+const char* BOT_TOKEN = "YOUR_BOT_TOKEN";  // Get from @BotFather
 
-// Telegram Bot Token (from @BotFather)
-#define BOT_TOKEN "123456789:ABCdefGHIjklMNOpqrsTUVwxyz"
+// Authorized users (Telegram user IDs)
+String authorizedUsers[] = {"123456789"};  // Add your Telegram ID
+const int numAuthorizedUsers = 1;
 
-// Your Telegram User ID (from @userinfobot)
-#define CHAT_ID "123456789"
-
-// ============ PINS ============
+// Control pins
 #define LED_PIN 2
-#define RELAY_PIN 5
+#define RELAY_PIN 25
+#define SENSOR_PIN 34
 
 // ============ GLOBALS ============
-WiFiClientSecure secured_client;
-UniversalTelegramBot bot(BOT_TOKEN, secured_client);
+WiFiClientSecure client;
+UniversalTelegramBot bot(BOT_TOKEN, client);
 
-unsigned long lastBotCheck = 0;
-const long botCheckInterval = 1000;  // Check every second
+unsigned long botLastTime = 0;
+const unsigned long botDelay = 1000;
 
 bool ledState = false;
 bool relayState = false;
+bool notificationsEnabled = true;
 
-// ============ HANDLE MESSAGES ============
+// ============ AUTHORIZATION ============
+bool isAuthorized(String userId) {
+  for (int i = 0; i < numAuthorizedUsers; i++) {
+    if (userId == authorizedUsers[i]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// ============ BOT COMMANDS ============
 void handleNewMessages(int numNewMessages) {
   for (int i = 0; i < numNewMessages; i++) {
-    String chat_id = bot.messages[i].chat_id;
+    String chat_id = String(bot.messages[i].chat_id);
+    String user_id = String(bot.messages[i].from_id);
     String text = bot.messages[i].text;
     String from_name = bot.messages[i].from_name;
     
-    Serial.printf("📩 From %s: %s\n", from_name.c_str(), text.c_str());
+    Serial.printf("📬 Message from %s: %s\n", from_name.c_str(), text.c_str());
     
-    // Security: Only respond to authorized user
-    if (chat_id != CHAT_ID) {
-      bot.sendMessage(chat_id, "⛔ Unauthorized user", "");
+    // Check authorization
+    if (!isAuthorized(user_id)) {
+      bot.sendMessage(chat_id, "⛔ Unauthorized. Contact admin.", "");
+      Serial.println("⛔ Unauthorized user: " + user_id);
       continue;
     }
     
-    // ---- COMMANDS ----
-    if (text == "/start" || text == "/help") {
-      String welcome = "🤖 *ESP IoT Bot*\n\n";
+    // Process commands
+    if (text == "/start") {
+      String welcome = "👋 Welcome to ESP32 Bot!\n\n";
       welcome += "Available commands:\n";
-      welcome += "/status - Get device status\n";
-      welcome += "/led\\_on - Turn LED on\n";
-      welcome += "/led\\_off - Turn LED off\n";
-      welcome += "/relay\\_on - Turn relay on\n";
-      welcome += "/relay\\_off - Turn relay off\n";
+      welcome += "/status - Get system status\n";
+      welcome += "/led_on - Turn LED on\n";
+      welcome += "/led_off - Turn LED off\n";
+      welcome += "/relay_on - Turn relay on\n";
+      welcome += "/relay_off - Turn relay off\n";
+      welcome += "/sensor - Read sensor\n";
       welcome += "/temp - Get temperature\n";
-      welcome += "/restart - Restart device\n";
-      bot.sendMessage(chat_id, welcome, "Markdown");
-    }
-    
-    else if (text == "/status") {
-      String status = "📊 *Device Status*\n\n";
-      status += "💡 LED: " + String(ledState ? "ON" : "OFF") + "\n";
-      status += "⚡ Relay: " + String(relayState ? "ON" : "OFF") + "\n";
-      status += "📶 WiFi: " + String(WiFi.RSSI()) + " dBm\n";
-      status += "🔋 Free Heap: " + String(ESP.getFreeHeap()) + " bytes\n";
-      status += "⏱️ Uptime: " + String(millis() / 1000) + " seconds\n";
-      status += "🌐 IP: " + WiFi.localIP().toString();
-      bot.sendMessage(chat_id, status, "Markdown");
-    }
-    
-    else if (text == "/led_on") {
+      welcome += "/notify_on - Enable notifications\n";
+      welcome += "/notify_off - Disable notifications\n";
+      welcome += "/help - Show this message";
+      
+      bot.sendMessage(chat_id, welcome, "");
+      
+    } else if (text == "/help") {
+      bot.sendMessage(chat_id, "Use /start to see all commands", "");
+      
+    } else if (text == "/status") {
+      String status = "📊 System Status\n\n";
+      status += "LED: " + String(ledState ? "ON 💡" : "OFF") + "\n";
+      status += "Relay: " + String(relayState ? "ON ⚡" : "OFF") + "\n";
+      status += "WiFi: " + String(WiFi.RSSI()) + " dBm\n";
+      status += "Uptime: " + String(millis() / 1000) + " seconds\n";
+      status += "Free heap: " + String(ESP.getFreeHeap()) + " bytes";
+      
+      bot.sendMessage(chat_id, status, "");
+      
+    } else if (text == "/led_on") {
       ledState = true;
       digitalWrite(LED_PIN, HIGH);
       bot.sendMessage(chat_id, "💡 LED turned ON", "");
-    }
-    
-    else if (text == "/led_off") {
+      
+    } else if (text == "/led_off") {
       ledState = false;
       digitalWrite(LED_PIN, LOW);
-      bot.sendMessage(chat_id, "💡 LED turned OFF", "");
-    }
-    
-    else if (text == "/relay_on") {
+      bot.sendMessage(chat_id, "LED turned OFF", "");
+      
+    } else if (text == "/relay_on") {
       relayState = true;
       digitalWrite(RELAY_PIN, HIGH);
       bot.sendMessage(chat_id, "⚡ Relay turned ON", "");
-    }
-    
-    else if (text == "/relay_off") {
+      
+    } else if (text == "/relay_off") {
       relayState = false;
       digitalWrite(RELAY_PIN, LOW);
-      bot.sendMessage(chat_id, "⚡ Relay turned OFF", "");
-    }
-    
-    else if (text == "/temp") {
-      // Simulate temperature (replace with actual sensor)
-      float temp = 22.5 + (random(-20, 20) / 10.0);
-      float hum = 55.0 + (random(-100, 100) / 10.0);
-      String msg = "🌡️ Temperature: " + String(temp, 1) + "°C\n";
-      msg += "💧 Humidity: " + String(hum, 1) + "%";
+      bot.sendMessage(chat_id, "Relay turned OFF", "");
+      
+    } else if (text == "/sensor") {
+      int sensorValue = analogRead(SENSOR_PIN);
+      String msg = "📈 Sensor reading: " + String(sensorValue);
       bot.sendMessage(chat_id, msg, "");
-    }
-    
-    else if (text == "/restart") {
-      bot.sendMessage(chat_id, "🔄 Restarting...", "");
-      delay(1000);
-      ESP.restart();
-    }
-    
-    else {
+      
+    } else if (text == "/temp") {
+      #ifdef ESP32
+        float temp = temperatureRead();
+        String msg = "🌡️ Temperature: " + String(temp, 1) + "°C";
+        bot.sendMessage(chat_id, msg, "");
+      #else
+        bot.sendMessage(chat_id, "⚠️ Temperature sensor not available", "");
+      #endif
+      
+    } else if (text == "/notify_on") {
+      notificationsEnabled = true;
+      bot.sendMessage(chat_id, "🔔 Notifications enabled", "");
+      
+    } else if (text == "/notify_off") {
+      notificationsEnabled = false;
+      bot.sendMessage(chat_id, "🔕 Notifications disabled", "");
+      
+    } else {
       bot.sendMessage(chat_id, "❓ Unknown command. Use /help", "");
     }
   }
 }
 
-// ============ SEND ALERT ============
+// ============ NOTIFICATIONS ============
 void sendAlert(String message) {
-  bot.sendMessage(CHAT_ID, "🚨 " + message, "");
+  if (!notificationsEnabled) return;
+  
+  for (int i = 0; i < numAuthorizedUsers; i++) {
+    bot.sendMessage(authorizedUsers[i], "🚨 ALERT: " + message, "");
+  }
+  
+  Serial.println("📤 Alert sent: " + message);
+}
+
+void sendNotification(String message) {
+  if (!notificationsEnabled) return;
+  
+  for (int i = 0; i < numAuthorizedUsers; i++) {
+    bot.sendMessage(authorizedUsers[i], message, "");
+  }
+  
+  Serial.println("📤 Notification sent: " + message);
 }
 
 // ============ SETUP ============
@@ -140,50 +165,115 @@ void setup() {
   Serial.begin(115200);
   delay(1000);
   
-  Serial.println("\n🤖 Telegram Bot Controller");
-  Serial.println("==========================\n");
+  Serial.println("\n🤖 Telegram Bot Integration");
+  Serial.println("===========================\n");
   
+  // Setup pins
   pinMode(LED_PIN, OUTPUT);
   pinMode(RELAY_PIN, OUTPUT);
+  pinMode(SENSOR_PIN, INPUT);
+  
+  digitalWrite(LED_PIN, LOW);
+  digitalWrite(RELAY_PIN, LOW);
   
   // Connect WiFi
   Serial.print("Connecting to WiFi");
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  
   while (WiFi.status() != WL_CONNECTED) {
     delay(500);
     Serial.print(".");
   }
+  
   Serial.println("\n✅ Connected: " + WiFi.localIP().toString());
   
-  // Configure SSL (required for Telegram API)
-  #ifdef ESP32
-    secured_client.setCACert(TELEGRAM_CERTIFICATE_ROOT);
-  #elif defined(ESP8266)
-    secured_client.setInsecure();  // Less secure but works on ESP8266
-  #endif
+  // Secure connection for Telegram
+  client.setCACert(TELEGRAM_CERTIFICATE_ROOT);
   
-  // Send startup notification
-  sendAlert("Device started!\nIP: " + WiFi.localIP().toString());
+  // Test bot
+  Serial.println("\n🤖 Testing bot connection...");
+  String botName = bot.getMe();
   
-  Serial.println("✅ Bot ready! Message your bot on Telegram.");
+  if (botName.length() > 0) {
+    Serial.println("✅ Bot: " + botName);
+    Serial.println("\n📱 Ready! Send /start to your bot");
+    
+    // Send startup notification
+    sendNotification("🚀 ESP32 is online!");
+  } else {
+    Serial.println("❌ Bot connection failed!");
+    Serial.println("Check your BOT_TOKEN");
+  }
 }
 
 // ============ LOOP ============
 void loop() {
   // Check for new messages
-  if (millis() - lastBotCheck > botCheckInterval) {
-    lastBotCheck = millis();
-    
+  if (millis() - botLastTime > botDelay) {
     int numNewMessages = bot.getUpdates(bot.last_message_received + 1);
     
     while (numNewMessages) {
       handleNewMessages(numNewMessages);
       numNewMessages = bot.getUpdates(bot.last_message_received + 1);
     }
+    
+    botLastTime = millis();
   }
   
-  // Example: Send alert on condition
-  // if (someCondition) {
-  //   sendAlert("Motion detected!");
-  // }
+  // Example: Send alert on sensor threshold
+  static unsigned long lastCheck = 0;
+  if (millis() - lastCheck > 60000) {  // Check every minute
+    int sensorValue = analogRead(SENSOR_PIN);
+    
+    if (sensorValue > 3000) {
+      sendAlert("Sensor value high: " + String(sensorValue));
+    }
+    
+    lastCheck = millis();
+  }
 }
+
+/*
+ * SETUP INSTRUCTIONS:
+ * 
+ * 1. Create Telegram Bot:
+ *    - Open Telegram and search for @BotFather
+ *    - Send /newbot
+ *    - Follow instructions to create bot
+ *    - Copy the bot token (looks like: 123456789:ABCdefGHIjklMNOpqrsTUVwxyz)
+ * 
+ * 2. Get Your Telegram User ID:
+ *    - Search for @userinfobot in Telegram
+ *    - Send /start to get your user ID
+ *    - Add it to authorizedUsers array
+ * 
+ * 3. Configure:
+ *    - Replace BOT_TOKEN with your token
+ *    - Replace authorizedUsers with your ID
+ * 
+ * 4. Upload and test:
+ *    - Open Telegram
+ *    - Search for your bot name
+ *    - Send /start
+ * 
+ * FEATURES:
+ * - Secure (only authorized users)
+ * - Remote control via chat
+ * - Push notifications
+ * - Sensor monitoring
+ * - Status updates
+ * 
+ * APPLICATIONS:
+ * - Home automation control
+ * - Security alerts
+ * - Sensor monitoring
+ * - Remote diagnostics
+ * - IoT device management
+ * 
+ * NOTES:
+ * - Telegram API is free
+ * - No port forwarding needed
+ * - Works from anywhere
+ * - Supports rich messages (photos, files)
+ * - Can create custom keyboards
+ */

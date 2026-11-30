@@ -16,13 +16,8 @@ setup:
 	@echo "✓ Setup complete!"
 
 demo:
-	@echo "Available ESP IoT Projects:"
-	@echo "  01-beginner:     LED control, sensors"
-	@echo "  02-intermediate: WiFi, MQTT, web server"
-	@echo "  03-advanced:     Cloud integration"
-	@echo "  04-security:     Encrypted communication"
-	@echo "  05-cloud:        AWS/Azure IoT"
-	@echo "  07-gps-tracker:  GPS tracking system"
+	@echo "Project folders (see README.md for the full list):"
+	@ls -d [0-9][0-9]-*/ | sed 's#/$$##; s#^#  #'
 
 verify:
 	@echo "Verifying ESP IoT Projects setup..."
