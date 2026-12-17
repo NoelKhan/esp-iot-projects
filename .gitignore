@@ -46,3 +46,6 @@ certs/
 # OS
 .DS_Store
 Thumbs.db
+
+# Compile-check output
+.ci/
