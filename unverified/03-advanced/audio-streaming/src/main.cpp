@@ -20,7 +20,7 @@ const char* password = "YOUR_WIFI_PASSWORD";
 Audio audio;
 AsyncWebServer server(80);
 
-const char html[] PROGMEM = R"(
+const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Audio Streamer</title><style>
 body{font-family:system-ui;background:#0a0a0a;color:#fff;padding:20px;text-align:center}
@@ -47,7 +47,7 @@ function stop(){fetch('/stop').then(()=>document.getElementById('status').textCo
 function vol(d){fetch('/volume?dir='+d);}
 function playUrl(url){document.getElementById('url').value=url;play();}
 </script></body></html>
-)";
+)rawliteral";
 
 void setup() {
   Serial.begin(115200);

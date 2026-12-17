@@ -67,7 +67,7 @@ float readBatteryVoltage() {
   return voltage;
 }
 
-int voltageTo Percent(float voltage) {
+int voltageToPercent(float voltage) {
   // LiPo discharge curve (simplified)
   if (voltage >= BATTERY_MAX_VOLTAGE) return 100;
   if (voltage <= BATTERY_MIN_VOLTAGE) return 0;

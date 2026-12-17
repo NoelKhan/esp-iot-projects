@@ -20,7 +20,7 @@ int totalTracks = 0;
 int currentVolume = 15;  // 0-30
 bool isPlaying = false;
 
-const char html[] PROGMEM = R"(
+const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MP3 Player</title><style>
 body{font-family:system-ui;background:#0a0a0a;color:#fff;padding:20px;text-align:center}
@@ -69,7 +69,7 @@ function update(){
 setInterval(update,2000);
 update();
 </script></body></html>
-)";
+)rawliteral";
 
 void setup() {
   Serial.begin(115200);

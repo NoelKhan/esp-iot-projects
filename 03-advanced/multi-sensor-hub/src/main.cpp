@@ -28,7 +28,7 @@ AsyncWebServer server(80);
 
 float temp = 0, humidity = 0, pressure = 0, light = 0, soil = 0;
 
-const char html[] PROGMEM = R"(
+const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sensor Hub</title><style>
 body{font-family:system-ui;background:#0a0a0a;color:#fff;margin:0}
@@ -59,7 +59,7 @@ function update(){
 setInterval(update,2000);
 update();
 </script></body></html>
-)";
+)rawliteral";
 
 void setup() {
   Serial.begin(115200);

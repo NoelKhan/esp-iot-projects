@@ -17,7 +17,7 @@ const char* password = "YOUR_WIFI_PASSWORD";
 
 AsyncWebServer server(80);
 
-const char html[] PROGMEM = R"(
+const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>File Manager</title><style>
 body{font-family:system-ui;background:#0a0a0a;color:#fff;padding:20px}
@@ -48,7 +48,7 @@ function uploadFile(){
 }
 loadFiles();
 </script></body></html>
-)";
+)rawliteral";
 
 void setup() {
   Serial.begin(115200);

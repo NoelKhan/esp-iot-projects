@@ -125,7 +125,7 @@ void recordAudio() {
   Serial.println("✅ Recording complete: " + String(totalBytes) + " bytes");
 }
 
-const char html[] PROGMEM = R"(
+const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Voice Recorder</title><style>
 body{font-family:system-ui;background:#0a0a0a;color:#fff;padding:20px;text-align:center}
@@ -173,7 +173,7 @@ function del(file){
 }
 loadRecordings();
 </script></body></html>
-)";
+)rawliteral";
 
 void setup() {
   Serial.begin(115200);

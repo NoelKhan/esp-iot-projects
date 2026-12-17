@@ -20,7 +20,7 @@ AsyncWebServer server(80);
 float voltage = 0, current = 0, power = 0, energy = 0, frequency = 0, pf = 0;
 float costPerKWh = 0.12;  // $ per kWh
 
-const char html[] PROGMEM = R"(
+const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Power Meter</title><style>
 body{font-family:system-ui;background:#0a0a0a;color:#fff;padding:20px;text-align:center}
@@ -62,7 +62,7 @@ function reset(){fetch('/reset');}
 setInterval(update,1000);
 update();
 </script></body></html>
-)";
+)rawliteral";
 
 void setup() {
   Serial.begin(115200);

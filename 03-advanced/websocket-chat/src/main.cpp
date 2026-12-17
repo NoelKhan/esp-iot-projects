@@ -57,7 +57,7 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
   }
 }
 
-const char html[] PROGMEM = R"(
+const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chat Room</title><style>
 body{font-family:system-ui;background:#0a0a0a;color:#fff;padding:20px;margin:0}
@@ -111,7 +111,7 @@ function send(){
   }
 }
 </script></body></html>
-)";
+)rawliteral";
 
 void setup() {
   Serial.begin(115200);

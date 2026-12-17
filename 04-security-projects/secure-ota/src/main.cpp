@@ -23,11 +23,11 @@ const char* UPDATE_SERVER = "https://your-server.com/firmware";
 const char* VERSION_URL = "https://your-server.com/firmware/version.json";
 
 // SSL Certificate for update server (optional but recommended)
-const char* ROOT_CA = R"(
+const char* ROOT_CA = R"rawliteral(
 -----BEGIN CERTIFICATE-----
 ... your server's CA certificate ...
 -----END CERTIFICATE-----
-)";
+)rawliteral";
 
 // ============ GLOBALS ============
 bool updateAvailable = false;

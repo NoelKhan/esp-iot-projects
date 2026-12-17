@@ -42,7 +42,7 @@ void setServo(int index, int angle, int speed = 10) {
   Serial.printf("Servo %d → %d°\n", index + 1, angle);
 }
 
-const char html[] PROGMEM = R"(
+const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Servo Controller</title><style>
 body{font-family:system-ui;background:#0a0a0a;color:#fff;padding:20px}
@@ -77,7 +77,7 @@ function preset(i,angle){
   move(i,angle);
 }
 </script></body></html>
-)";
+)rawliteral";
 
 void setup() {
   Serial.begin(115200);

@@ -37,7 +37,7 @@ long readDistance() {
   return duration * 0.034 / 2;  // Convert to cm
 }
 
-const char html[] PROGMEM = R"(
+const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ultrasonic Radar</title><style>
 body{font-family:system-ui;background:#0a0a0a;color:#0f0;padding:20px;text-align:center}
@@ -93,7 +93,7 @@ function update(){
 setInterval(update,50);
 update();
 </script></body></html>
-)";
+)rawliteral";
 
 void setup() {
   Serial.begin(115200);

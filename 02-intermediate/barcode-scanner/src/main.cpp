@@ -58,7 +58,7 @@ float getPrice(String barcode) {
   return 0.00;
 }
 
-const char html[] PROGMEM = R"(
+const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Barcode Scanner</title><style>
 body{font-family:system-ui;background:#0a0a0a;color:#fff;padding:20px;text-align:center}
@@ -106,7 +106,7 @@ function update(){
 }
 setInterval(update,500);
 </script></body></html>
-)";
+)rawliteral";
 
 void setup() {
   Serial.begin(115200);

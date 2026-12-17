@@ -33,7 +33,7 @@ const char* password = "YOUR_WIFI_PASSWORD";
 
 AsyncWebServer server(80);
 
-const char html[] PROGMEM = R"(
+const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ESP32-CAM</title><style>
 body{font-family:system-ui;background:#0a0a0a;color:#fff;padding:20px;text-align:center}
@@ -50,7 +50,7 @@ button{background:#10b981;color:#000;border:none;padding:15px 30px;margin:10px;f
 function capture(){window.open('/capture','_blank');}
 function flash(){fetch('/flash');}
 </script></body></html>
-)";
+)rawliteral";
 
 void setupCamera() {
   camera_config_t config;

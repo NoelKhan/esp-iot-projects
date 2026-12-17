@@ -46,7 +46,7 @@ void measureCurrent() {
   power = VOLTAGE * currentRMS;  // Assuming PF=1
 }
 
-const char html[] PROGMEM = R"(
+const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Energy Monitor</title><style>
 body{font-family:system-ui;background:#0a0a0a;color:#fff;padding:20px;text-align:center}
@@ -78,7 +78,7 @@ function reset(){fetch('/reset').then(()=>update());}
 setInterval(update,2000);
 update();
 </script></body></html>
-)";
+)rawliteral";
 
 void setup() {
   Serial.begin(115200);

@@ -49,7 +49,7 @@ void setMotor(int speed) {
     motorSpeed > 0 ? "FORWARD" : motorSpeed < 0 ? "REVERSE" : "BRAKE");
 }
 
-const char html[] PROGMEM = R"(
+const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Motor Control</title><style>
 body{font-family:system-ui;background:#0a0a0a;color:#fff;padding:20px;text-align:center}
@@ -76,7 +76,7 @@ function updateMotor(speed){
   document.getElementById('slider').value=speed;
 }
 </script></body></html>
-)";
+)rawliteral";
 
 void setup() {
   Serial.begin(115200);
