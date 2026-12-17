@@ -105,4 +105,16 @@ else
 fi
 
 printf '%s\n' $projects | xargs -P "$JOBS" -I{} bash "$0" --one {}
+
+# Parallel first builds can race while PlatformIO installs its core and packages, so retry
+# each failure once, one at a time (RETRY=0 turns this off).
+if [ "${RETRY:-1}" = 1 ]; then
+  for p in $projects; do
+    f="$WORK_DIR/results/$(printf '%s' "$p" | tr '/' '_')"
+    if [ -f "$f" ] && grep -q '|fail|' "$f"; then
+      echo "retry $p"
+      build_one "$p"
+    fi
+  done
+fi
 write_table

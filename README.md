@@ -22,8 +22,9 @@ own or are authorised to test.
 
 The ESP32 environments pin `platform = espressif32@^6.10.0` (Arduino core 2.x), the core these
 sketches were written for. The newest platform ships Arduino core 4.x, which removed APIs that
-many of the libraries here still use. The ESP32-C5 and C6 environments stay on the newest
-platform because 6.x has no C5/C6 boards, and they are not built by CI. Async web server projects use the maintained
+many of the libraries here still use. The ESP32-C5 and C6 environments pin
+`espressif32@^9.0.0` instead, because 6.x has no Arduino support for them; CI builds them only
+for the two projects whose default board is an ESP32-C6. Async web server projects use the maintained
 [ESP32Async](https://github.com/ESP32Async) forks of ESPAsyncWebServer, AsyncTCP and ESPAsyncTCP.
 
 ## Build and flash
