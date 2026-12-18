@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Static checks, sims and a compile subset
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v5
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('ci/fast-projects.txt', '**/platformio.ini') }}
+          restore-keys: pio-${{ runner.os }}-
+      - run: pip install platformio -r python-simulation/requirements.txt
+      - run: bash ci/run.sh --fast
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ci-report
+          path: .data/ci/
+          include-hidden-files: true
+          if-no-files-found: warn

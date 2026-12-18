@@ -22,7 +22,7 @@
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 const char* OTA_HOSTNAME = "esp32-ota";
-const char* OTA_PASSWORD = "admin123";  // Change this!
+const char* OTA_PASSWORD = "changeme";  // Change this!
 
 #define LED_PIN 2
 
