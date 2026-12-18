@@ -49,3 +49,7 @@ Thumbs.db
 
 # Compile-check output
 .ci/
+
+# Local tooling
+.venv/
+.data/
