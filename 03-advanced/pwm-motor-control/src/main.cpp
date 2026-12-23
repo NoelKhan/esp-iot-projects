@@ -206,8 +206,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && wan
 let ticks = 0;
 setInterval(() => {
   ticks++;
+  pump();
   if (stopping !== null) sendStop();
-  else if (wanted) pump();
   if ((stops === null && wanted) || (!wanted && stopping === null && ticks % 4 === 0)) refresh();
 }, 250);
 refresh();

@@ -394,8 +394,8 @@ const char index_html[] PROGMEM = R"rawliteral(
     let ticks = 0;
     setInterval(() => {
       ticks++;
+      pump();
       if (stopping) sendStop();
-      else if (wanted) pump();
       if ((stops === null && wanted) || (!wanted && !stopping && ticks % 4 === 0)) refresh();
     }, 250);
     refresh();
