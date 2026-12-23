@@ -11,6 +11,7 @@ a simulator, and the other environments in `platformio.ini` were not built.
 - Low alert below 20 %, high alert above 90 %, with a buzzer
 - Pump output, switched from the page or by `pump on` and `pump off`
 - Keeps the pump off while the high alert is active, and refuses to start it. The high float triggers the alert directly
+- Stops the pump after 6 missed HC-SR04 readings in a row (3 seconds), and refuses to start it until there is a reading
 - One history point per minute, 60 kept in RAM
 
 ## Parts and wiring
@@ -44,5 +45,5 @@ Libraries, installed by PlatformIO: `bblanchon/ArduinoJson@^7.0.4`, `esp32async/
 - The pump output is for filling the tank. A pump that empties it would be blocked while the tank is full.
 - The low alert does not stop the pump, so a pump that empties the tank can run dry.
 - The web page has no login: anyone on the same network can use it.
-- If the sensor stops answering, the last level stays on screen and a running pump is not stopped.
-- The smoothed level starts at 0, so a low alert at power-on is normal.
+- **Only the HC-SR04 can be seen to fail.** A broken float switch wire reads as "not full", so that switch can no longer stop the pump. A disconnected capacitive probe gives a random level.
+- If the HC-SR04 stops answering, the last level stays on screen with the status NO SENSOR. If it has not answered since power-on, the level shows 0 and the low alert sounds.

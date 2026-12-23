@@ -55,6 +55,7 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 #define HIGH_LEVEL_PERCENT 90
 #define BUZZER_PIN 25
 #define PUMP_PIN 4            // Optional pump control
+#define MAX_MISSED_READINGS 6 // Pump stops after this many in a row (2 per second)
 
 // ============ GLOBALS ============
 AsyncWebServer server(80);
@@ -66,6 +67,7 @@ float waterVolume = 0;        // liters (if tank size known)
 bool lowAlert = false;
 bool highAlert = false;
 bool pumpRunning = false;
+int missedReadings = MAX_MISSED_READINGS;  // No level is known until the first good reading
 
 // History for graphing
 #define HISTORY_SIZE 60
@@ -76,7 +78,9 @@ int historyIndex = 0;
 float readWaterLevel();
 void updateMeasurements();
 void checkAlerts();
+bool levelKnown();
 bool highLevelReached();
+const char* pumpBlockReason();
 bool setPump(bool state);
 void addToHistory(float level);
 
@@ -143,8 +147,9 @@ void updateMeasurements() {
   float level = readWaterLevel();
   
   if (level >= 0) {
-    // Smooth the reading
-    waterLevel = (waterLevel * 0.8) + (level * 0.2);
+    // Smooth the reading, but start from the real level at power-on or after the sensor was lost
+    waterLevel = levelKnown() ? (waterLevel * 0.8) + (level * 0.2) : level;
+    missedReadings = 0;
     
     // Calculate percentage
     waterPercent = (waterLevel / TANK_HEIGHT) * 100;
@@ -152,10 +157,17 @@ void updateMeasurements() {
     // Estimate volume (assuming rectangular tank 50x50cm)
     // Adjust for your tank shape
     waterVolume = (waterLevel * 50 * 50) / 1000;  // liters
+  } else if (missedReadings < MAX_MISSED_READINGS) {
+    missedReadings++;
+    if (!levelKnown()) Serial.println("⚠️ Level sensor not answering!");
   }
 }
 
 // ============ ALERTS ============
+bool levelKnown() {
+  return missedReadings < MAX_MISSED_READINGS;
+}
+
 // The high float is a direct "tank is full" signal, so it skips the smoothing.
 bool highLevelReached() {
   #ifdef USE_FLOAT_SWITCH
@@ -185,17 +197,27 @@ void checkAlerts() {
     highAlert = false;
   }
   
-  // Checked on every reading, not only when the alert starts
-  if (highAlert && pumpRunning) {
+  // Checked on every reading, not only when an alert starts
+  const char* reason = pumpBlockReason();
+  if (pumpRunning && reason) {
+    Serial.printf("⚠️ Pump stopped: %s\n", reason);
     setPump(false);
   }
 }
 
 // ============ PUMP CONTROL ============
-// Returns false if the pump was not started because the tank is full.
+// Why the pump must not run right now, or nullptr if it may.
+const char* pumpBlockReason() {
+  if (!levelKnown()) return "no reading from the level sensor";
+  if (highAlert || highLevelReached()) return "high water level";
+  return nullptr;
+}
+
+// Returns false if the pump was not started. Stopping it always works.
 bool setPump(bool state) {
-  if (state && highAlert) {
-    Serial.println("⚠️ Pump not started: high water level");
+  const char* reason = pumpBlockReason();
+  if (state && reason) {
+    Serial.printf("⚠️ Pump not started: %s\n", reason);
     return false;
   }
   
@@ -291,7 +313,8 @@ const char index_html[] PROGMEM = R"rawliteral(
     let history = [];
     
     function togglePump() {
-      fetch('/api/pump?state=' + (pumpOn ? '0' : '1'));
+      fetch('/api/pump?state=' + (pumpOn ? '0' : '1'))
+        .then(r => { if (!r.ok) r.text().then(t => alert(t)); });
     }
     
     function drawChart() {
@@ -342,7 +365,8 @@ const char index_html[] PROGMEM = R"rawliteral(
           document.getElementById('highAlert').className = 'alert' + (d.highAlert ? ' high' : '');
           
           const status = document.getElementById('status');
-          if (d.lowAlert) { status.textContent = 'LOW'; status.style.color = '#e74c3c'; }
+          if (!d.levelKnown) { status.textContent = 'NO SENSOR'; status.style.color = '#e74c3c'; }
+          else if (d.lowAlert) { status.textContent = 'LOW'; status.style.color = '#e74c3c'; }
           else if (d.highAlert) { status.textContent = 'HIGH'; status.style.color = '#f39c12'; }
           else { status.textContent = 'OK'; status.style.color = '#27ae60'; }
           
@@ -412,6 +436,7 @@ void setup() {
     doc["lowAlert"] = lowAlert;
     doc["highAlert"] = highAlert;
     doc["pumpOn"] = pumpRunning;
+    doc["levelKnown"] = levelKnown();
     
     JsonArray hist = doc["history"].to<JsonArray>();
     for (int i = 0; i < HISTORY_SIZE; i++) {
@@ -428,7 +453,7 @@ void setup() {
     if (request->hasParam("state")) {
       bool state = request->getParam("state")->value() == "1";
       if (!setPump(state)) {
-        request->send(409, "text/plain", "Pump not started: high water level");
+        request->send(409, "text/plain", "Pump not started: high water level, or no reading from the level sensor");
         return;
       }
     }
