@@ -10,7 +10,7 @@ a simulator, and the other environments in `platformio.ini` were not built.
 
 - Low alert below 20 %, high alert above 90 %, with a buzzer
 - Pump output, switched from the page or by `pump on` and `pump off`
-- Stops a running pump once, at the high alert (HC-SR04 and capacitive probe only, see Limits)
+- Keeps the pump off while the high alert is active, and refuses to start it. The high float triggers the alert directly
 - One history point per minute, 60 kept in RAM
 
 ## Parts and wiring
@@ -39,8 +39,9 @@ Libraries, installed by PlatformIO: `bblanchon/ArduinoJson@^7.0.4`, `esp32async/
 
 ## Limits
 
-- **Do not rely on it to prevent an overflow.** Fit an independent cut-out. The high-level stop acts once: if the pump is switched on again while the alert is active, nothing stops it.
-- **With float switches the pump is never stopped.** The high float reads as exactly 90 % and the alert needs more than 90 %. Lower `HIGH_LEVEL_PERCENT`, for example to 85, before you connect a pump.
+- The pump-off rules above compile and passed a test with simulated parts, but have not been tried on real hardware. Check them yourself before relying on them.
+- **Do not rely on it to prevent an overflow.** Fit an independent cut-out.
+- The pump output is for filling the tank. A pump that empties it would be blocked while the tank is full.
 - The low alert does not stop the pump, so a pump that empties the tank can run dry.
 - The web page has no login: anyone on the same network can use it.
 - If the sensor stops answering, the last level stays on screen and a running pump is not stopped.

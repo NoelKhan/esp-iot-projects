@@ -76,7 +76,8 @@ int historyIndex = 0;
 float readWaterLevel();
 void updateMeasurements();
 void checkAlerts();
-void setPump(bool state);
+bool highLevelReached();
+bool setPump(bool state);
 void addToHistory(float level);
 
 // ============ SENSOR READING ============
@@ -155,6 +156,14 @@ void updateMeasurements() {
 }
 
 // ============ ALERTS ============
+// The high float is a direct "tank is full" signal, so it skips the smoothing.
+bool highLevelReached() {
+  #ifdef USE_FLOAT_SWITCH
+    if (digitalRead(FLOAT_HIGH_PIN) == LOW) return true;
+  #endif
+  return waterPercent > HIGH_LEVEL_PERCENT;
+}
+
 void checkAlerts() {
   // Low level alert
   if (waterPercent < LOW_LEVEL_PERCENT && !lowAlert) {
@@ -166,25 +175,34 @@ void checkAlerts() {
   }
   
   // High level alert
-  if (waterPercent > HIGH_LEVEL_PERCENT && !highAlert) {
-    highAlert = true;
-    Serial.println("⚠️ HIGH WATER LEVEL!");
-    tone(BUZZER_PIN, 2000, 500);
-    
-    // Auto-stop pump if running
-    if (pumpRunning) {
-      setPump(false);
+  if (highLevelReached()) {
+    if (!highAlert) {
+      highAlert = true;
+      Serial.println("⚠️ HIGH WATER LEVEL!");
+      tone(BUZZER_PIN, 2000, 500);
     }
   } else if (waterPercent <= HIGH_LEVEL_PERCENT - 5) {
     highAlert = false;
   }
+  
+  // Checked on every reading, not only when the alert starts
+  if (highAlert && pumpRunning) {
+    setPump(false);
+  }
 }
 
 // ============ PUMP CONTROL ============
-void setPump(bool state) {
+// Returns false if the pump was not started because the tank is full.
+bool setPump(bool state) {
+  if (state && highAlert) {
+    Serial.println("⚠️ Pump not started: high water level");
+    return false;
+  }
+  
   pumpRunning = state;
   digitalWrite(PUMP_PIN, state ? HIGH : LOW);
   Serial.printf("💧 Pump: %s\n", state ? "ON" : "OFF");
+  return true;
 }
 
 // ============ HISTORY ============
@@ -409,7 +427,10 @@ void setup() {
   server.on("/api/pump", HTTP_GET, [](AsyncWebServerRequest *request){
     if (request->hasParam("state")) {
       bool state = request->getParam("state")->value() == "1";
-      setPump(state);
+      if (!setPump(state)) {
+        request->send(409, "text/plain", "Pump not started: high water level");
+        return;
+      }
     }
     request->send(200, "text/plain", "OK");
   });
