@@ -19,6 +19,9 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 #define LED_PIN 2
 #define RELAY_PIN 25
 
+// Many relay modules switch on when the pin is LOW. Set this to true for such a module.
+#define RELAY_ACTIVE_LOW false
+
 // Update intervals
 #define SENSOR_INTERVAL 1000
 #define BROADCAST_INTERVAL 100
@@ -39,6 +42,16 @@ bool relayState = false;
 
 // Client tracking
 int clientCount = 0;
+
+// ============ RELAY ============
+int relayLevel(bool on) {
+  return on != RELAY_ACTIVE_LOW ? HIGH : LOW;
+}
+
+void setRelay(bool on) {
+  relayState = on;
+  digitalWrite(RELAY_PIN, relayLevel(on));
+}
 
 // ============ HTML/CSS/JS DASHBOARD ============
 const char INDEX_HTML[] PROGMEM = R"rawliteral(
@@ -188,6 +201,8 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
   <script>
     let ws;
     let chart;
+    // What the board last said. The switches show this, never what was only asked for.
+    const confirmed = { led: false, relay: false };
     let dataPoints = { temp: [], light: [], humidity: [], labels: [] };
     const maxDataPoints = 50;
     let prevTemp = null, prevLight = null, prevHumidity = null;
@@ -231,6 +246,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       ws.onclose = () => {
         document.getElementById('status-dot').classList.remove('connected');
         document.getElementById('connection-status').textContent = 'Disconnected';
+        enableSwitches(false);
         addLog('Connection lost. Reconnecting...', 'warning');
         setTimeout(connect, 2000);
       };
@@ -255,12 +271,17 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         updateSensorDisplay(data);
         updateChart(data);
       } else if (data.type === 'status') {
+        confirmed.led = data.led;
+        confirmed.relay = data.relay;
         document.getElementById('led-switch').checked = data.led;
         document.getElementById('relay-switch').checked = data.relay;
+        enableSwitches(true);
         document.getElementById('client-count').textContent = data.clients;
         addLog(`Status update: LED=${data.led}, Relay=${data.relay}`, 'info');
       } else if (data.type === 'ack') {
         addLog(`Command acknowledged: ${data.command}`, 'success');
+      } else if (data.type === 'error') {
+        addLog(`Refused by the board: ${data.message}`, 'error');
       }
     }
     
@@ -316,19 +337,30 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     function sendCommand(cmd, value) {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ command: cmd, value: value }));
+        return true;
       }
+      addLog(`Not connected: "${cmd}" was not sent`, 'error');
+      return false;
+    }
+    
+    function enableSwitches(on) {
+      document.getElementById('led-switch').disabled = !on;
+      document.getElementById('relay-switch').disabled = !on;
+    }
+    
+    function requestSwitch(device, name) {
+      const box = document.getElementById(`${device}-switch`);
+      const wanted = box.checked;
+      box.checked = confirmed[device];  // Moves when the board confirms
+      if (sendCommand(device, wanted)) addLog(`Asked for ${name} ${wanted ? 'ON' : 'OFF'}`, 'info');
     }
     
     function toggleLED() {
-      const state = document.getElementById('led-switch').checked;
-      sendCommand('led', state);
-      addLog(`LED ${state ? 'ON' : 'OFF'}`, 'info');
+      requestSwitch('led', 'LED');
     }
     
     function toggleRelay() {
-      const state = document.getElementById('relay-switch').checked;
-      sendCommand('relay', state);
-      addLog(`Relay ${state ? 'ON' : 'OFF'}`, 'info');
+      requestSwitch('relay', 'relay');
     }
     
     function requestStatus() {
@@ -337,8 +369,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     
     function sendReset() {
       if (confirm('Are you sure you want to reset the ESP32?')) {
-        sendCommand('reset', true);
-        addLog('Reset command sent', 'warning');
+        if (sendCommand('reset', true)) addLog('Reset command sent', 'warning');
       }
     }
     
@@ -354,6 +385,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       }
     }
     
+    enableSwitches(false);
     initChart();
     connect();
   </script>
@@ -366,6 +398,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType type, void *arg, uint8_t *data, size_t len);
 void handleCommand(AsyncWebSocketClient *client, char* payload);
 void sendAck(AsyncWebSocketClient *client, const char* command);
+void sendError(AsyncWebSocketClient *client, const char* message);
 void broadcastStatus();
 void broadcastSensorData();
 void readSensors();
@@ -411,6 +444,17 @@ void handleCommand(AsyncWebSocketClient *client, char* payload) {
   }
   
   const char* command = doc["command"];
+  if (command == nullptr) {
+    sendError(client, "no command");
+    return;
+  }
+  
+  // Only a real true or false may switch an output. The text "off" would count as true.
+  bool isSwitch = strcmp(command, "led") == 0 || strcmp(command, "relay") == 0;
+  if (isSwitch && !doc["value"].is<bool>()) {
+    sendError(client, "value must be true or false");
+    return;
+  }
   
   if (strcmp(command, "led") == 0) {
     ledState = doc["value"].as<bool>();
@@ -420,8 +464,7 @@ void handleCommand(AsyncWebSocketClient *client, char* payload) {
     broadcastStatus();
     
   } else if (strcmp(command, "relay") == 0) {
-    relayState = doc["value"].as<bool>();
-    digitalWrite(RELAY_PIN, relayState);
+    setRelay(doc["value"].as<bool>());
     Serial.printf("⚡ Relay: %s\n", relayState ? "ON" : "OFF");
     sendAck(client, "relay");
     broadcastStatus();
@@ -440,6 +483,16 @@ void sendAck(AsyncWebSocketClient *client, const char* command) {
   StaticJsonDocument<128> doc;
   doc["type"] = "ack";
   doc["command"] = command;
+  
+  String json;
+  serializeJson(doc, json);
+  client->text(json);
+}
+
+void sendError(AsyncWebSocketClient *client, const char* message) {
+  StaticJsonDocument<128> doc;
+  doc["type"] = "error";
+  doc["message"] = message;
   
   String json;
   serializeJson(doc, json);
@@ -491,6 +544,11 @@ void readSensors() {
 
 // ============ SETUP ============
 void setup() {
+  // Relay off first. The level is set before the pin becomes an output, so the relay does not click on.
+  digitalWrite(RELAY_PIN, relayLevel(false));
+  pinMode(RELAY_PIN, OUTPUT);
+  setRelay(false);
+  
   Serial.begin(115200);
   delay(1000);
   
@@ -499,12 +557,10 @@ void setup() {
   
   // Initialize pins
   pinMode(LED_PIN, OUTPUT);
-  pinMode(RELAY_PIN, OUTPUT);
   pinMode(TEMP_SENSOR_PIN, INPUT);
   pinMode(LIGHT_SENSOR_PIN, INPUT);
   
   digitalWrite(LED_PIN, LOW);
-  digitalWrite(RELAY_PIN, LOW);
   
   // Connect WiFi
   Serial.printf("📶 Connecting to %s", WIFI_SSID);
