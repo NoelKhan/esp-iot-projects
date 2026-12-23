@@ -1,12 +1,12 @@
 /**
  * Multi-Channel Relay Controller
  * Web interface for controlling multiple relays
- * Scheduling and timer support
+ * On/off control and timers
  */
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
-#include <Preferences.h>
+#include <atomic>
 
 #ifdef ESP32
   #include <WiFi.h>
@@ -30,13 +30,16 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
 #define NUM_RELAYS 4
 #define RELAY_ACTIVE_LOW true
+#define MAX_TIMER_SECONDS 86400  // 24 hours
 
 // ============ GLOBALS ============
 AsyncWebServer server(80);
-Preferences prefs;
 
 int relayPins[NUM_RELAYS] = {RELAY1_PIN, RELAY2_PIN, RELAY3_PIN, RELAY4_PIN};
 const char* relayNames[NUM_RELAYS] = {"Light", "Fan", "Heater", "Pump"};
+// Longest time each relay may stay on, in seconds. 0 = no limit. Without it a heater or pump would
+// stay on for good when nobody, or no Wi-Fi, is there to switch it off.
+const int maxOnSeconds[NUM_RELAYS] = {0, 0, 2 * 3600, 1800};
 bool relayStates[NUM_RELAYS] = {false, false, false, false};
 
 // Timer structure
@@ -46,28 +49,40 @@ struct RelayTimer {
   unsigned long startTime;
 } timers[NUM_RELAYS];
 
+// Only loop() switches relays. The web task leaves the latest request for each relay here.
+const int NO_REQUEST = -1, REQUEST_OFF = 0, REQUEST_ON = MAX_TIMER_SECONDS + 1;  // 1 to MAX_TIMER_SECONDS: on with a timer
+std::atomic<int> requests[NUM_RELAYS];
+std::atomic<uint32_t> offs[NUM_RELAYS];  // an ON sent before the last OFF is out of date
+
 // ============ RELAY CONTROL ============
-void setRelay(int index, bool state) {
-  if (index < 0 || index >= NUM_RELAYS) return;
-  
-  relayStates[index] = state;
-  
-  if (RELAY_ACTIVE_LOW) {
-    digitalWrite(relayPins[index], state ? LOW : HIGH);
-  } else {
-    digitalWrite(relayPins[index], state ? HIGH : LOW);
-  }
-  
-  Serial.printf("⚡ %s: %s\n", relayNames[index], state ? "ON" : "OFF");
-  
-  // Save state
-  prefs.begin("relays", false);
-  prefs.putBool(String(index).c_str(), state);
-  prefs.end();
+int relayLevel(bool on) {
+  return on != RELAY_ACTIVE_LOW ? HIGH : LOW;
 }
 
-void toggleRelay(int index) {
-  setRelay(index, !relayStates[index]);
+void relayOff(int index) {
+  timers[index].enabled = false;
+  relayStates[index] = false;
+  digitalWrite(relayPins[index], relayLevel(false));
+  Serial.printf("⚡ %s: OFF\n", relayNames[index]);
+}
+
+// seconds = 0 means no timer. The relay's own limit applies in any case.
+void relayOn(int index, int seconds) {
+  int limit = maxOnSeconds[index];
+  if (limit > 0 && (seconds == 0 || seconds > limit)) seconds = limit;
+  
+  timers[index].duration = seconds * 1000UL;
+  timers[index].startTime = millis();
+  timers[index].enabled = seconds > 0;
+  relayStates[index] = true;
+  digitalWrite(relayPins[index], relayLevel(true));
+  if (seconds > 0) Serial.printf("⚡ %s: ON for %d seconds\n", relayNames[index], seconds);
+  else Serial.printf("⚡ %s: ON\n", relayNames[index]);
+}
+
+void setRelay(int index, bool state) {
+  if (state) relayOn(index, 0);
+  else relayOff(index);
 }
 
 void setAllRelays(bool state) {
@@ -77,32 +92,11 @@ void setAllRelays(bool state) {
 }
 
 // ============ TIMER FUNCTIONS ============
-void startTimer(int index, unsigned long durationMs) {
-  if (index < 0 || index >= NUM_RELAYS) return;
-  
-  timers[index].enabled = true;
-  timers[index].duration = durationMs;
-  timers[index].startTime = millis();
-  
-  setRelay(index, true);
-  
-  Serial.printf("⏱️ Timer started: %s for %lu seconds\n", 
-                relayNames[index], durationMs / 1000);
-}
-
-void cancelTimer(int index) {
-  if (index < 0 || index >= NUM_RELAYS) return;
-  timers[index].enabled = false;
-}
-
 void checkTimers() {
   for (int i = 0; i < NUM_RELAYS; i++) {
-    if (timers[i].enabled) {
-      if (millis() - timers[i].startTime >= timers[i].duration) {
-        Serial.printf("⏱️ Timer expired: %s\n", relayNames[i]);
-        setRelay(i, false);
-        timers[i].enabled = false;
-      }
+    if (timers[i].enabled && millis() - timers[i].startTime >= timers[i].duration) {
+      Serial.printf("⏱️ Timer expired: %s\n", relayNames[i]);
+      relayOff(i);
     }
   }
 }
@@ -112,16 +106,6 @@ unsigned long getTimerRemaining(int index) {
   unsigned long elapsed = millis() - timers[index].startTime;
   if (elapsed >= timers[index].duration) return 0;
   return timers[index].duration - elapsed;
-}
-
-// ============ LOAD SAVED STATES ============
-void loadSavedStates() {
-  prefs.begin("relays", true);
-  for (int i = 0; i < NUM_RELAYS; i++) {
-    relayStates[i] = prefs.getBool(String(i).c_str(), false);
-    setRelay(i, relayStates[i]);
-  }
-  prefs.end();
 }
 
 // ============ WEB INTERFACE ============
@@ -191,25 +175,40 @@ const char index_html[] PROGMEM = R"rawliteral(
       }
     }
     
+    // What the page shows now. A tap asks for the opposite, never for "toggle": if a timer has just
+    // switched the relay off, a late tap on "Turn OFF" must not switch it on again.
+    let states = [], offs = [];
+    
+    function request(url, off) {
+      return fetch(url)
+        .then(r => r.text().then(t => { if (!r.ok) alert(t); update(); }))
+        .catch(() => alert(off ? 'OFF DID NOT REACH THE BOARD. The relay may still be on.' : 'No answer from the board.'));
+    }
+    
+    function setRelay(index, on) {
+      return request('/api/set?index=' + index + '&state=' + (on ? '1&offs=' + offs[index] : '0'), !on);
+    }
+    
     function toggle(index) {
-      fetch('/api/toggle?index=' + index);
+      setRelay(index, !states[index]);
     }
     
     function setAll(state) {
-      fetch('/api/all?state=' + (state ? '1' : '0'));
+      if (!state) return request('/api/all?state=0', true);
+      for (let i = 0; i < NUM_RELAYS; i++) setRelay(i, true);
     }
     
     function startTimer(index) {
       const seconds = document.getElementById('timer' + index).value;
-      if (seconds > 0) {
-        fetch('/api/timer?index=' + index + '&seconds=' + seconds);
-      }
+      if (seconds > 0) request('/api/timer?index=' + index + '&seconds=' + seconds + '&offs=' + offs[index]);
     }
     
     function update() {
       fetch('/api/status')
         .then(r => r.json())
         .then(d => {
+          states = d.states;
+          offs = d.offs;
           for (let i = 0; i < NUM_RELAYS; i++) {
             const isOn = d.states[i];
             document.getElementById('status' + i).textContent = isOn ? 'ON' : 'OFF';
@@ -235,6 +234,34 @@ const char index_html[] PROGMEM = R"rawliteral(
 </html>
 )rawliteral";
 
+// ============ WEB REQUESTS ============
+// The whole text must be a number from 0 to max. Returns -1 if it is missing or anything else.
+int numberParam(AsyncWebServerRequest *request, const char* name, int max) {
+  if (!request->hasParam(name)) return -1;
+  const String& text = request->getParam(name)->value();
+  if (text.length() == 0) return -1;
+  int value = 0;
+  for (size_t i = 0; i < text.length(); i++) {
+    if (text[i] < '0' || text[i] > '9') return -1;
+    value = value * 10 + (text[i] - '0');
+    if (value > max) return -1;
+  }
+  return value;
+}
+
+// Leaves the wanted state for loop()
+void askRelay(AsyncWebServerRequest *request, int index, int wanted) {
+  if (wanted == REQUEST_OFF) {
+    offs[index]++;
+  } else if (request->hasParam("offs") && request->getParam("offs")->value() != String(offs[index].load())) {
+    // The page sends the OFF count it last saw, so an ON delayed on the network cannot undo an OFF
+    request->send(409, "text/plain", "The relay was switched off after this request was sent. Try again.");
+    return;
+  }
+  requests[index] = wanted;
+  request->send(200, "text/plain", "OK");
+}
+
 // ============ SETUP ============
 void setup() {
   Serial.begin(115200);
@@ -245,72 +272,62 @@ void setup() {
   
   // Initialize relay pins
   for (int i = 0; i < NUM_RELAYS; i++) {
+    // Start with relays off. The level is set first, or an active-low relay would click on here
+    digitalWrite(relayPins[i], relayLevel(false));
     pinMode(relayPins[i], OUTPUT);
-    // Start with relays off
-    digitalWrite(relayPins[i], RELAY_ACTIVE_LOW ? HIGH : LOW);
+    digitalWrite(relayPins[i], relayLevel(false));
+    relayStates[i] = false;
     timers[i].enabled = false;
+    requests[i] = NO_REQUEST;
     Serial.printf("✅ %s on GPIO %d\n", relayNames[i], relayPins[i]);
   }
   
-  // Load saved states
-  loadSavedStates();
-  
-  // Connect WiFi
-  Serial.print("\nConnecting to WiFi");
+  // Connect in the background: timers and serial commands work without Wi-Fi
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
-  }
-  Serial.println("\n✅ Connected: " + WiFi.localIP().toString());
   
   // Web routes
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
     request->send(200, "text/html", index_html);
   });
   
-  server.on("/api/toggle", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("index")) {
-      int index = request->getParam("index")->value().toInt();
-      toggleRelay(index);
-    }
-    request->send(200, "text/plain", "OK");
-  });
-  
   server.on("/api/set", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("index") && request->hasParam("state")) {
-      int index = request->getParam("index")->value().toInt();
-      bool state = request->getParam("state")->value() == "1";
-      setRelay(index, state);
-    }
-    request->send(200, "text/plain", "OK");
+    int index = numberParam(request, "index", NUM_RELAYS - 1);
+    int state = numberParam(request, "state", 1);
+    if (index < 0 || state < 0) request->send(400, "text/plain", "Needs index 0 to 3 and state 0 or 1");
+    else askRelay(request, index, state ? REQUEST_ON : REQUEST_OFF);
   });
   
   server.on("/api/all", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("state")) {
-      bool state = request->getParam("state")->value() == "1";
-      setAllRelays(state);
+    int state = numberParam(request, "state", 1);
+    if (state < 0) {
+      request->send(400, "text/plain", "Needs state 0 or 1");
+      return;
+    }
+    for (int i = 0; i < NUM_RELAYS; i++) {
+      if (!state) offs[i]++;
+      requests[i] = state ? REQUEST_ON : REQUEST_OFF;
     }
     request->send(200, "text/plain", "OK");
   });
   
   server.on("/api/timer", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("index") && request->hasParam("seconds")) {
-      int index = request->getParam("index")->value().toInt();
-      unsigned long seconds = request->getParam("seconds")->value().toInt();
-      startTimer(index, seconds * 1000);
-    }
-    request->send(200, "text/plain", "OK");
+    int index = numberParam(request, "index", NUM_RELAYS - 1);
+    int seconds = numberParam(request, "seconds", MAX_TIMER_SECONDS);
+    if (index < 0 || seconds < 1) request->send(400, "text/plain", "Needs index 0 to 3 and seconds 1 to 86400");
+    else if (maxOnSeconds[index] > 0 && seconds > maxOnSeconds[index]) request->send(400, "text/plain", "This relay may stay on for at most " + String(maxOnSeconds[index]) + " seconds");
+    else askRelay(request, index, seconds);
   });
   
   server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest *request){
     JsonDocument doc;
     JsonArray states = doc["states"].to<JsonArray>();
     JsonArray timerArr = doc["timers"].to<JsonArray>();
+    JsonArray offArr = doc["offs"].to<JsonArray>();
     
     for (int i = 0; i < NUM_RELAYS; i++) {
       states.add(relayStates[i]);
       timerArr.add(getTimerRemaining(i));
+      offArr.add(offs[i].load());
     }
     
     String response;
@@ -320,39 +337,64 @@ void setup() {
   
   server.begin();
   
-  Serial.println("\n📱 Dashboard: http://" + WiFi.localIP().toString());
   Serial.println("\n📋 Serial Commands:");
   Serial.println("   1 on/off  - Control relay 1");
   Serial.println("   all on    - All relays on");
   Serial.println("   all off   - All relays off\n");
 }
 
-// ============ LOOP ============
-void loop() {
-  // Check timers
-  checkTimers();
+// ============ SERIAL ============
+void runCommand(String cmd) {
+  cmd.trim();
+  cmd.toLowerCase();
+  if (cmd.length() == 0) return;
   
-  // Serial commands
-  if (Serial.available()) {
-    String cmd = Serial.readStringUntil('\n');
-    cmd.trim();
-    cmd.toLowerCase();
-    
-    if (cmd == "all on") {
-      setAllRelays(true);
-    }
-    else if (cmd == "all off") {
-      setAllRelays(false);
-    }
-    else if (cmd.length() >= 3) {
-      int relay = cmd.charAt(0) - '1';
-      if (relay >= 0 && relay < NUM_RELAYS) {
-        if (cmd.indexOf("on") > 0) setRelay(relay, true);
-        else if (cmd.indexOf("off") > 0) setRelay(relay, false);
-        else if (cmd.indexOf("toggle") > 0) toggleRelay(relay);
-      }
+  int relay = cmd.charAt(0) - '1';
+  if (cmd == "all on") setAllRelays(true);
+  else if (cmd == "all off") setAllRelays(false);
+  else if (relay >= 0 && relay < NUM_RELAYS && cmd.substring(1) == " on") setRelay(relay, true);
+  else if (relay >= 0 && relay < NUM_RELAYS && cmd.substring(1) == " off") setRelay(relay, false);
+  else Serial.println("❓ Unknown command, nothing changed");
+}
+
+// Collects a line until Enter, however slowly it is typed
+void readSerial() {
+  static String line;
+  static bool tooLong = false;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (tooLong) Serial.println("❓ Line too long, nothing changed");
+      else runCommand(line);
+      line = "";
+      tooLong = false;
+    } else if (line.length() < 32) {
+      line += c;
+    } else {
+      tooLong = true;
     }
   }
+}
+
+// ============ LOOP ============
+void loop() {
+  static bool online = false;
+  if (online != (WiFi.status() == WL_CONNECTED)) {
+    online = !online;
+    if (online) Serial.println("📱 Dashboard: http://" + WiFi.localIP().toString());
+    else Serial.println("❌ WiFi lost, timers and serial commands keep working");
+  }
   
-  delay(100);
+  checkTimers();
+  readSerial();
+  
+  // Last, so that a web request always has the final word
+  for (int i = 0; i < NUM_RELAYS; i++) {
+    int wanted = requests[i].exchange(NO_REQUEST);
+    if (wanted == REQUEST_OFF) relayOff(i);
+    else if (wanted == REQUEST_ON) relayOn(i, 0);
+    else if (wanted > 0) relayOn(i, wanted);
+  }
+  
+  delay(20);
 }
