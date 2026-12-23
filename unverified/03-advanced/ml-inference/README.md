@@ -1,5 +1,7 @@
 # 🔧 Ml Inference
 
+> **Not working firmware.** Needs `TensorFlowLite_ESP32.h`, which no listed library provides, and the model is a one-byte placeholder, so it could not run even if it built.
+
 TensorFlow Lite Micro - ML Inference
 
 ## 📋 Overview

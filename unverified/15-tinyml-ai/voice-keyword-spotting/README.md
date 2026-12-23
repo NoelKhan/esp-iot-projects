@@ -1,5 +1,7 @@
 # 🔧 Voice Keyword Spotting
 
+> **Not working firmware.** `tensorflow/lite/version.h` was removed from the library. The model is a three-byte placeholder and no microphone code is included.
+
 ESP32/ESP8266 Voice Keyword Spotting project with PlatformIO
 
 ## 📋 Overview

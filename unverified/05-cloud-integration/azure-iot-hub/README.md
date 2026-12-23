@@ -1,5 +1,7 @@
 # ☁️ Azure Iot Hub
 
+> **Not working firmware.** `az_core.h` is not in any listed library. The code never uses it: the connection and SAS token are simulated, so removing the include would only make a sketch that does nothing compile.
+
 Azure IoT Hub Integration
 
 ## 📋 Overview
@@ -57,6 +59,7 @@ Libraries (auto-installed by PlatformIO):
 ## 🌐 Web Interface
 
 After uploading, open Serial Monitor to see the device IP address, then:
+
 1. Connect to the same WiFi network
 2. Open browser to `http://[device-ip]`
 3. Use the web dashboard to control the device

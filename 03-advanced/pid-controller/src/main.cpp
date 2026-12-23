@@ -1,0 +1,497 @@
+/**
+ * PID Temperature Controller
+ * Precise temperature control for heating elements
+ * Auto-tune, manual tuning, web dashboard
+ */
+
+#include <Arduino.h>
+#include <PID_v1.h>
+#include <OneWire.h>
+#include <DallasTemperature.h>
+
+#ifdef ESP32
+  #include <WiFi.h>
+  #include <AsyncTCP.h>
+#elif defined(ESP8266)
+  #include <ESP8266WiFi.h>
+  #include <ESPAsyncTCP.h>
+#endif
+
+#include <ESPAsyncWebServer.h>
+
+// ============ CONFIGURATION ============
+const char* WIFI_SSID = "YOUR_WIFI_SSID";
+const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+
+// Pins
+#define TEMP_SENSOR_PIN 4    // DS18B20 data pin
+#define HEATER_PIN 25        // SSR/MOSFET control (PWM capable)
+#define FAN_PIN 26           // Optional cooling fan
+
+// Temperature settings
+#define TEMP_MIN 20.0
+#define TEMP_MAX 100.0
+#define DEFAULT_SETPOINT 50.0
+
+// PID settings (tune for your system)
+#define DEFAULT_KP 2.0
+#define DEFAULT_KI 0.5
+#define DEFAULT_KD 1.0
+
+// PWM settings
+#define PWM_FREQUENCY 1000
+#define PWM_RESOLUTION 8     // 0-255
+#define PWM_CHANNEL 0
+
+// ============ GLOBALS ============
+OneWire oneWire(TEMP_SENSOR_PIN);
+DallasTemperature sensors(&oneWire);
+AsyncWebServer server(80);
+
+// PID variables
+double setpoint = DEFAULT_SETPOINT;
+double input = 0;      // Current temperature
+double output = 0;     // Heater output (0-255)
+
+double Kp = DEFAULT_KP;
+double Ki = DEFAULT_KI;
+double Kd = DEFAULT_KD;
+
+PID pid(&input, &output, &setpoint, Kp, Ki, Kd, DIRECT);
+
+// State
+bool pidEnabled = false;
+bool autoTuning = false;
+unsigned long lastTempRead = 0;
+
+// Data logging
+#define LOG_SIZE 100
+float tempLog[LOG_SIZE];
+int logIndex = 0;
+
+// ============ TEMPERATURE READING ============
+float readTemperature() {
+  sensors.requestTemperatures();
+  float temp = sensors.getTempCByIndex(0);
+  
+  if (temp == DEVICE_DISCONNECTED_C) {
+    Serial.println("⚠️ Sensor disconnected!");
+    return input;  // Return last reading
+  }
+  
+  return temp;
+}
+
+// ============ HEATER CONTROL ============
+void setHeaterPower(int power) {
+  power = constrain(power, 0, 255);
+  
+  #ifdef ESP32
+    ledcWrite(PWM_CHANNEL, power);
+  #elif defined(ESP8266)
+    analogWrite(HEATER_PIN, power);
+  #endif
+}
+
+// ============ AUTO-TUNE (Ziegler-Nichols) ============
+// Simplified relay-based auto-tune
+float tuneKu = 0;
+float tunePu = 0;
+bool tunePhase = false;
+unsigned long tuneStart = 0;
+unsigned long tuneCrossing = 0;
+int tuneCycles = 0;
+
+void completeAutoTune();
+
+void startAutoTune() {
+  Serial.println("🔧 Starting Auto-Tune...");
+  Serial.println("   Will oscillate around setpoint");
+  Serial.println("   Takes 5-10 minutes");
+  
+  autoTuning = true;
+  tunePhase = false;
+  tuneStart = millis();
+  tuneCrossing = 0;
+  tuneCycles = 0;
+  tuneKu = 0;
+  tunePu = 0;
+  
+  pid.SetMode(MANUAL);
+}
+
+void runAutoTune() {
+  if (!autoTuning) return;
+  
+  // Simple relay auto-tune
+  bool newPhase = (input > setpoint);
+  
+  if (newPhase != tunePhase) {
+    // Crossed setpoint
+    if (tuneCrossing > 0 && tuneCycles < 10) {
+      float period = (millis() - tuneCrossing) / 1000.0;
+      tunePu = (tunePu * tuneCycles + period) / (tuneCycles + 1);
+      tuneCycles++;
+      Serial.printf("   Cycle %d: Period = %.1fs\n", tuneCycles, period);
+    }
+    tuneCrossing = millis();
+    tunePhase = newPhase;
+  }
+  
+  // Relay output
+  output = tunePhase ? 0 : 255;
+  setHeaterPower(output);
+  
+  // Complete after 10 cycles
+  if (tuneCycles >= 10) {
+    completeAutoTune();
+  }
+  
+  // Timeout after 15 minutes
+  if (millis() - tuneStart > 900000) {
+    Serial.println("⚠️ Auto-tune timeout");
+    autoTuning = false;
+    pid.SetMode(AUTOMATIC);
+  }
+}
+
+void completeAutoTune() {
+  autoTuning = false;
+  
+  // Calculate Ku from oscillation amplitude
+  tuneKu = (4 * 255) / (3.14159 * (TEMP_MAX - TEMP_MIN) * 0.1);  // Approximation
+  
+  // Ziegler-Nichols PID formula
+  Kp = 0.6 * tuneKu;
+  Ki = 2 * Kp / tunePu;
+  Kd = Kp * tunePu / 8;
+  
+  Serial.println("\n✅ Auto-Tune Complete!");
+  Serial.printf("   Ku = %.2f, Pu = %.2fs\n", tuneKu, tunePu);
+  Serial.printf("   New PID: Kp=%.2f Ki=%.2f Kd=%.2f\n", Kp, Ki, Kd);
+  
+  pid.SetTunings(Kp, Ki, Kd);
+  pid.SetMode(AUTOMATIC);
+  pidEnabled = true;
+}
+
+// ============ WEB INTERFACE ============
+const char index_html[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PID Temperature Controller</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: system-ui; background: #1a1a2e; color: #eee; min-height: 100vh; }
+    .header { background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%); padding: 20px; text-align: center; }
+    .container { max-width: 800px; margin: 0 auto; padding: 20px; }
+    .card { background: #16213e; border-radius: 15px; padding: 20px; margin-bottom: 20px; }
+    .temp-display { text-align: center; padding: 20px; }
+    .current-temp { font-size: 4em; font-weight: bold; color: #e74c3c; }
+    .setpoint { font-size: 1.5em; color: #3498db; }
+    .output-bar { height: 20px; background: #0f0f1a; border-radius: 10px; overflow: hidden; margin: 15px 0; }
+    .output-fill { height: 100%; background: linear-gradient(90deg, #27ae60, #f39c12, #e74c3c); transition: width 0.3s; }
+    .controls { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; }
+    input[type="number"] { background: #0f0f1a; border: 1px solid #333; color: #fff; padding: 10px; border-radius: 8px; width: 100%; }
+    button { background: #3498db; color: white; border: none; padding: 12px 20px; border-radius: 8px; cursor: pointer; font-weight: bold; }
+    button:hover { background: #2980b9; }
+    button.danger { background: #e74c3c; }
+    button.success { background: #27ae60; }
+    .pid-values { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .pid-input { text-align: center; }
+    .pid-input label { display: block; margin-bottom: 5px; color: #888; }
+    .status { display: flex; gap: 10px; justify-content: center; margin: 15px 0; }
+    .status span { padding: 5px 15px; border-radius: 20px; font-size: 0.9em; }
+    .on { background: #27ae60; }
+    .off { background: #7f8c8d; }
+    canvas { width: 100%; height: 200px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>🌡️ PID Temperature Controller</h1>
+  </div>
+  <div class="container">
+    <div class="card temp-display">
+      <div class="current-temp"><span id="temp">--</span>°C</div>
+      <div class="setpoint">Target: <span id="setpoint">50</span>°C</div>
+      <div class="output-bar">
+        <div class="output-fill" id="outputBar" style="width: 0%"></div>
+      </div>
+      <div>Output: <span id="output">0</span>%</div>
+      <div class="status">
+        <span id="pidStatus" class="off">PID OFF</span>
+        <span id="tuneStatus" class="off">Auto-Tune OFF</span>
+      </div>
+    </div>
+    
+    <div class="card">
+      <h3 style="margin-bottom:15px">⚙️ Controls</h3>
+      <div class="controls">
+        <div>
+          <label>Setpoint (°C)</label>
+          <input type="number" id="setpointInput" value="50" min="20" max="100" step="0.5">
+        </div>
+        <div>
+          <button onclick="setSetpoint()" style="width:100%;height:100%">Set Temperature</button>
+        </div>
+      </div>
+      <div style="margin-top:15px; display:flex; gap:10px;">
+        <button onclick="togglePID()" id="pidBtn" class="success" style="flex:1">Start PID</button>
+        <button onclick="startTune()" class="danger" style="flex:1">Auto-Tune</button>
+      </div>
+    </div>
+    
+    <div class="card">
+      <h3 style="margin-bottom:15px">🎛️ PID Tuning</h3>
+      <div class="pid-values">
+        <div class="pid-input">
+          <label>Kp (Proportional)</label>
+          <input type="number" id="kp" value="2.0" step="0.1">
+        </div>
+        <div class="pid-input">
+          <label>Ki (Integral)</label>
+          <input type="number" id="ki" value="0.5" step="0.1">
+        </div>
+        <div class="pid-input">
+          <label>Kd (Derivative)</label>
+          <input type="number" id="kd" value="1.0" step="0.1">
+        </div>
+      </div>
+      <button onclick="setPID()" style="width:100%; margin-top:15px">Apply PID Values</button>
+    </div>
+    
+    <div class="card">
+      <h3 style="margin-bottom:15px">📈 Temperature History</h3>
+      <canvas id="chart"></canvas>
+    </div>
+  </div>
+  
+  <script>
+    let pidOn = false;
+    let tempData = [];
+    
+    function update() {
+      fetch('/api/status')
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('temp').textContent = d.temperature.toFixed(1);
+          document.getElementById('setpoint').textContent = d.setpoint.toFixed(1);
+          document.getElementById('output').textContent = Math.round(d.output / 2.55);
+          document.getElementById('outputBar').style.width = (d.output / 2.55) + '%';
+          
+          pidOn = d.pidEnabled;
+          document.getElementById('pidStatus').className = d.pidEnabled ? 'on' : 'off';
+          document.getElementById('pidStatus').textContent = d.pidEnabled ? 'PID ON' : 'PID OFF';
+          document.getElementById('pidBtn').textContent = d.pidEnabled ? 'Stop PID' : 'Start PID';
+          document.getElementById('pidBtn').className = d.pidEnabled ? 'danger' : 'success';
+          
+          document.getElementById('tuneStatus').className = d.autoTuning ? 'on' : 'off';
+          document.getElementById('tuneStatus').textContent = d.autoTuning ? 'TUNING...' : 'Auto-Tune OFF';
+          
+          document.getElementById('kp').value = d.Kp.toFixed(2);
+          document.getElementById('ki').value = d.Ki.toFixed(2);
+          document.getElementById('kd').value = d.Kd.toFixed(2);
+          
+          tempData.push(d.temperature);
+          if (tempData.length > 60) tempData.shift();
+          drawChart();
+        });
+    }
+    
+    function drawChart() {
+      const canvas = document.getElementById('chart');
+      const ctx = canvas.getContext('2d');
+      canvas.width = canvas.offsetWidth;
+      canvas.height = 200;
+      
+      ctx.fillStyle = '#0f0f1a';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      
+      if (tempData.length < 2) return;
+      
+      const min = Math.min(...tempData) - 5;
+      const max = Math.max(...tempData) + 5;
+      
+      ctx.strokeStyle = '#e74c3c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      
+      tempData.forEach((t, i) => {
+        const x = (i / (tempData.length - 1)) * canvas.width;
+        const y = canvas.height - ((t - min) / (max - min)) * canvas.height;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      
+      // Setpoint line
+      const sp = parseFloat(document.getElementById('setpoint').textContent);
+      const spY = canvas.height - ((sp - min) / (max - min)) * canvas.height;
+      ctx.strokeStyle = '#3498db';
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(0, spY);
+      ctx.lineTo(canvas.width, spY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    
+    function setSetpoint() {
+      const sp = document.getElementById('setpointInput').value;
+      fetch('/api/setpoint?value=' + sp);
+    }
+    
+    function togglePID() {
+      fetch('/api/pid?enable=' + (!pidOn));
+    }
+    
+    function startTune() {
+      if (confirm('Start auto-tune? This will oscillate temperature.')) {
+        fetch('/api/autotune');
+      }
+    }
+    
+    function setPID() {
+      const kp = document.getElementById('kp').value;
+      const ki = document.getElementById('ki').value;
+      const kd = document.getElementById('kd').value;
+      fetch('/api/tunings?kp=' + kp + '&ki=' + ki + '&kd=' + kd);
+    }
+    
+    setInterval(update, 1000);
+    update();
+  </script>
+</body>
+</html>
+)rawliteral";
+
+// ============ SETUP ============
+void setup() {
+  Serial.begin(115200);
+  delay(1000);
+  
+  Serial.println("\n🌡️ PID Temperature Controller");
+  Serial.println("==============================\n");
+  
+  // Initialize temperature sensor
+  sensors.begin();
+  int deviceCount = sensors.getDeviceCount();
+  Serial.printf("Found %d temperature sensor(s)\n", deviceCount);
+  
+  if (deviceCount == 0) {
+    Serial.println("⚠️ No sensors found! Check wiring.");
+  }
+  
+  sensors.setResolution(12);  // 12-bit resolution
+  
+  // Initialize heater PWM
+  #ifdef ESP32
+    ledcSetup(PWM_CHANNEL, PWM_FREQUENCY, PWM_RESOLUTION);
+    ledcAttachPin(HEATER_PIN, PWM_CHANNEL);
+  #elif defined(ESP8266)
+    pinMode(HEATER_PIN, OUTPUT);
+    analogWriteFreq(PWM_FREQUENCY);
+  #endif
+  
+  setHeaterPower(0);
+  
+  // Initialize PID
+  pid.SetMode(MANUAL);
+  pid.SetOutputLimits(0, 255);
+  pid.SetSampleTime(1000);  // 1 second
+  
+  // Connect WiFi
+  Serial.print("Connecting to WiFi");
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println("\n✅ Connected: " + WiFi.localIP().toString());
+  
+  // Web routes
+  server.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
+    request->send(200, "text/html", index_html);
+  });
+  
+  server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest *request){
+    String json = "{";
+    json += "\"temperature\":" + String(input, 1) + ",";
+    json += "\"setpoint\":" + String(setpoint, 1) + ",";
+    json += "\"output\":" + String(output, 0) + ",";
+    json += "\"pidEnabled\":" + String(pidEnabled ? "true" : "false") + ",";
+    json += "\"autoTuning\":" + String(autoTuning ? "true" : "false") + ",";
+    json += "\"Kp\":" + String(Kp, 2) + ",";
+    json += "\"Ki\":" + String(Ki, 2) + ",";
+    json += "\"Kd\":" + String(Kd, 2);
+    json += "}";
+    request->send(200, "application/json", json);
+  });
+  
+  server.on("/api/setpoint", HTTP_GET, [](AsyncWebServerRequest *request){
+    if (request->hasParam("value")) {
+      setpoint = constrain(request->getParam("value")->value().toFloat(), TEMP_MIN, TEMP_MAX);
+      Serial.printf("🎯 Setpoint: %.1f°C\n", setpoint);
+    }
+    request->send(200, "text/plain", "OK");
+  });
+  
+  server.on("/api/pid", HTTP_GET, [](AsyncWebServerRequest *request){
+    if (request->hasParam("enable")) {
+      pidEnabled = request->getParam("enable")->value() == "true";
+      pid.SetMode(pidEnabled ? AUTOMATIC : MANUAL);
+      if (!pidEnabled) setHeaterPower(0);
+      Serial.printf("🔄 PID: %s\n", pidEnabled ? "ON" : "OFF");
+    }
+    request->send(200, "text/plain", "OK");
+  });
+  
+  server.on("/api/autotune", HTTP_GET, [](AsyncWebServerRequest *request){
+    startAutoTune();
+    request->send(200, "text/plain", "OK");
+  });
+  
+  server.on("/api/tunings", HTTP_GET, [](AsyncWebServerRequest *request){
+    if (request->hasParam("kp")) Kp = request->getParam("kp")->value().toFloat();
+    if (request->hasParam("ki")) Ki = request->getParam("ki")->value().toFloat();
+    if (request->hasParam("kd")) Kd = request->getParam("kd")->value().toFloat();
+    pid.SetTunings(Kp, Ki, Kd);
+    Serial.printf("🎛️ PID Tunings: Kp=%.2f Ki=%.2f Kd=%.2f\n", Kp, Ki, Kd);
+    request->send(200, "text/plain", "OK");
+  });
+  
+  server.begin();
+  
+  Serial.println("\n📱 Dashboard: http://" + WiFi.localIP().toString());
+}
+
+// ============ LOOP ============
+void loop() {
+  // Read temperature every second
+  if (millis() - lastTempRead >= 1000) {
+    lastTempRead = millis();
+    input = readTemperature();
+    
+    // Log temperature
+    tempLog[logIndex] = input;
+    logIndex = (logIndex + 1) % LOG_SIZE;
+    
+    // Run auto-tune if active
+    if (autoTuning) {
+      runAutoTune();
+    }
+    // Run PID if enabled
+    else if (pidEnabled) {
+      pid.Compute();
+      setHeaterPower(output);
+    }
+    
+    // Serial output
+    Serial.printf("🌡️ %.1f°C → %.1f°C | Output: %d%% | PID: %s\n",
+                  input, setpoint, (int)(output / 2.55),
+                  pidEnabled ? "ON" : "OFF");
+  }
+}

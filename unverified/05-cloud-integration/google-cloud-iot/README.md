@@ -1,5 +1,7 @@
 # ☁️ Google Cloud Iot
 
+> **Not working firmware.** Builds now that the `lib_deps` comment is fixed, but it is an empty placeholder: it prints one line. Google shut down Cloud IoT Core in August 2023.
+
 ESP32/ESP8266 Google Cloud Iot project with PlatformIO
 
 ## 📋 Overview

@@ -1,5 +1,7 @@
 # ESP32-CAM Web Server with Face Detection
 
+> **Not working firmware.** `fd_forward.h` and the rest of ESP-WHO's old face API were removed after Arduino core 1.x. It needs a rewrite for ESP-DL.
+
 Complete project for streaming video with real-time face detection.
 
 ## platformio.ini
@@ -23,10 +25,10 @@ board_build.partitions = huge_app.csv
 
 ## Wiring
 
-| ESP32-CAM | Component |
-|-----------|-----------|
-| GPIO 14   | Pan Servo |
-| GPIO 15   | Tilt Servo |
+| ESP32-CAM | Component           |
+| --------- | ------------------- |
+| GPIO 14   | Pan Servo           |
+| GPIO 15   | Tilt Servo          |
 | GPIO 4    | Flash LED (onboard) |
 
 ## Code Highlights
@@ -92,7 +94,7 @@ void init_face_detection() {
 box_array_t* detect_faces(camera_fb_t *fb) {
     dl_matrix3du_t *image_matrix = dl_matrix3du_alloc(1, fb->width, fb->height, 3);
     fmt2rgb888(fb->buf, fb->len, fb->format, image_matrix->item);
-    
+
     box_array_t *boxes = face_detect(image_matrix, &mtmn_config);
     dl_matrix3du_free(image_matrix);
     return boxes;

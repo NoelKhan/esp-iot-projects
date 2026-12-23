@@ -13,10 +13,10 @@ Capture photos, stream video, detect objects, and create surveillance systems - 
 | [camera-webserver](camera-webserver/) | Live MJPEG streaming server | Resolution controls, effects, web UI |
 | [motion-capture](motion-capture/) | PIR-triggered photo capture | Burst mode, SD storage, timestamps |
 | [timelapse](timelapse/) | Automated interval photography | Web config, deep sleep, folder organization |
-| [face-detection](face-detection/) | Real-time face detection/recognition | Hardware detection, enrollment, logging |
+| [face-detection](../unverified/05-esp32-cam-projects/face-detection/) | Does not compile, kept in `unverified/` | Needs Arduino core 1.x |
 | [telegram-camera](telegram-camera/) | Telegram bot camera control | Remote capture, motion alerts, flash control |
 | [sd-capture](sd-capture/) | Web gallery for SD photos | Browse, download, delete, live preview |
-| [doorbell-cam](doorbell-cam/) | Smart video doorbell | Button capture, WebSocket alerts, webhook notifications |
+| [doorbell-cam](doorbell-cam/) | Doorbell with still photos | Button capture, WebSocket alerts, webhook notifications |
 | [streaming-rtsp](streaming-rtsp/) | Professional video streaming | VLC/OBS compatible, multi-resolution |
 | [qr-scanner](qr-scanner/) | QR/barcode scanner | Web-based detection, history, URL handling |
 | [pan-tilt-cam](pan-tilt-cam/) | Servo-controlled camera mount | Presets, auto-patrol, keyboard control |
@@ -33,7 +33,7 @@ Capture photos, stream video, detect objects, and create surveillance systems - 
 - **Video streaming** - Watch live from anywhere
 - **QR code scanner** - Automated identification
 - **Pan-tilt control** - Servo-motorized camera positioning
-- **Doorbell camera** - Smart video doorbell with alerts
+- **Doorbell camera** - Doorbell button, still photos and alerts
 - **Telegram integration** - Remote camera control via chat
 
 ### Hardware Cost

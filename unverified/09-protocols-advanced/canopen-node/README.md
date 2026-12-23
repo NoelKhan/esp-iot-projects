@@ -1,5 +1,7 @@
 # 🔧 Canopen Node
 
+> **Not working firmware.** `CAN.begin()` needs a bit rate. With one it would build, but there is no CANopen stack in it.
+
 ESP32/ESP8266 Canopen Node project with PlatformIO
 
 ## 📋 Overview

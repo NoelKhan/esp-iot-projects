@@ -1,0 +1,40 @@
+# Modbus RTU master
+
+A Modbus RTU master over RS485. Type commands in the serial monitor to read or write registers and coils.
+
+**Status: compiles, not tested on hardware.** The `esp32` environment (`esp32dev`) compiled and linked on
+2026-12-23 with PlatformIO 6.2.0 and `espressif32` 6.13.0. It has not been run on a board or in
+a simulator, and the other environments in `platformio.ini` were not built.
+
+## What it does
+
+- `rh`, `ri`, `rc <addr> <count>` read holding registers, input registers and coils
+- `wh <addr> <value>` writes a register, `wc <addr> <0/1>` a coil
+- `sdm` reads voltage, current, power and energy from an Eastron SDM120 meter
+
+## Parts and wiring
+
+| Part                            | Connect to                                     |
+| ------------------------------- | ---------------------------------------------- |
+| MAX485 RO                       | GPIO 16 (divider if the module runs on 5 V)    |
+| MAX485 DI                       | GPIO 17                                        |
+| MAX485 DE and RE, tied together | GPIO 4                                         |
+| A / B                           | The bus, with 120 ohm termination at both ends |
+
+## Set up
+
+1. Set `SLAVE_ID` and `MODBUS_BAUD` to match the device.
+
+```bash
+pio run                 # compile for esp32
+pio run -t upload       # flash
+pio device monitor      # serial output at 115200 baud
+```
+
+Libraries, installed by PlatformIO: `4-20ma/ModbusMaster@^2.0.1`.
+
+## Limits
+
+- One slave at a time, with the address fixed at compile time.
+- A read is limited to 64 registers, the ModbusMaster buffer size.
+- Energy meters are wired to mains voltage. Have a qualified person do that part.

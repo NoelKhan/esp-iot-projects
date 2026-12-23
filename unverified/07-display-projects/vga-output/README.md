@@ -1,5 +1,7 @@
 # 🔧 Vga Output
 
+> **Not working firmware.** `bitluni ESP32Lib` 0.3.3 is not in the PlatformIO registry. Version 0.4.0 is, but its I2S driver does not compile on Arduino core 2.x (`rtc_clk_apll_coeff_set`) or on platform 9.x (`driver/periph_ctrl.h`). The sketch only prints a message.
+
 ESP32/ESP8266 Vga Output project with PlatformIO
 
 ## 📋 Overview
@@ -48,6 +50,7 @@ Libraries (auto-installed by PlatformIO):
 ## 🌐 Web Interface
 
 After uploading, open Serial Monitor to see the device IP address, then:
+
 1. Connect to the same WiFi network
 2. Open browser to `http://[device-ip]`
 3. Use the web dashboard to control the device
