@@ -75,8 +75,8 @@ int goodReadings = 0;
 
 // Web requests run on another task, so they only leave a request here and loop() carries it out.
 // Otherwise a start and a stop could overlap and leave the relay on.
-enum PumpRequest { NONE, PUMP_ON, PUMP_OFF };
-std::atomic<int> pumpRequest{NONE};
+std::atomic<bool> pumpOnRequested{false};
+std::atomic<bool> pumpOffRequested{false};
 
 // History for graphing
 #define HISTORY_SIZE 60
@@ -110,8 +110,9 @@ float readUltrasonic() {
   // Calculate distance
   float distance = duration * 0.0343 / 2;
   
-  // Further away than the tank bottom: the sensor is not looking at this tank
-  if (distance > TANK_HEIGHT + SENSOR_OFFSET + 5) return -1;
+  // Clearly further away than the tank bottom: the sensor is not looking at this tank.
+  // The margin allows for cold air, where sound is slower and distances read up to 4 % long.
+  if (distance > (TANK_HEIGHT + SENSOR_OFFSET) * 1.05 + 2) return -1;
   
   // Convert to water level (sensor measures from top)
   float level = TANK_HEIGHT + SENSOR_OFFSET - distance;
@@ -481,8 +482,11 @@ void setup() {
         request->send(409, "text/plain", String("Pump not started: ") + reason);
         return;
       }
-      pumpRequest = state ? PUMP_ON : PUMP_OFF;
-      if (!state) digitalWrite(PUMP_PIN, LOW);  // at once, without waiting for loop()
+      pumpOnRequested = state;  // a stop also cancels a waiting start
+      if (!state) {
+        pumpOffRequested = true;
+        digitalWrite(PUMP_PIN, LOW);  // at once, without waiting for loop()
+      }
     }
     request->send(200, "text/plain", "OK");
   });
@@ -499,8 +503,14 @@ void loop() {
   static unsigned long lastHistory = 0;
   
   // Pump requests from the web page
-  int wanted = pumpRequest.exchange(NONE);
-  if (wanted != NONE) setPump(wanted == PUMP_ON);
+  if (pumpOffRequested) {
+    pumpOffRequested = false;
+    setPump(false);
+  }
+  if (pumpOnRequested) {
+    pumpOnRequested = false;
+    setPump(true);
+  }
   
   // Read sensor every 500ms
   if (millis() - lastRead >= 500) {

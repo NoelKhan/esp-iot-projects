@@ -28,7 +28,7 @@ a simulator, and the other environments in `platformio.ini` were not built.
 
 1. Set `WIFI_SSID` and `WIFI_PASSWORD` in `src/main.cpp`.
 2. Choose the sensor with the `USE_...` defines. Each of the three was compiled.
-3. Set `TANK_HEIGHT` and `SENSOR_OFFSET`. The volume assumes a 50 x 50 cm tank. An echo from more than 5 cm below the tank bottom counts as a missed reading, so a wrong height can keep the pump off.
+3. Set `TANK_HEIGHT` and `SENSOR_OFFSET`. The volume assumes a 50 x 50 cm tank. An echo from clearly beyond the tank bottom (about 5 %) counts as a missed reading, so a height that is set too low can keep the pump off.
 
 ```bash
 pio run                 # compile for esp32
