@@ -1,97 +1,57 @@
-# 🌡️ Pid Temperature
+# PID temperature controller with a thermocouple
 
-PID Temperature Controller
+Heats to a target temperature with a K-type thermocouple (MAX6675 board), a solid-state relay (SSR), the Arduino PID library and a web page.
 
-## 📋 Overview
+**Never run a heater unattended, and fit a separate thermal fuse or cut-out.** No code can switch off an SSR that has failed switched on. See Limits.
 
-**Category**: 03 Advanced
+**Status: compiles, not tested on hardware.** The `esp32` environment (`esp32dev`) compiled and linked on
+2026-12-23. The safety rules below passed a test with simulated parts. Nothing has been run on a real board.
 
-### Features
+## What it does
 
-- ✅ Web Dashboard
-- ✅ Data Visualization
+- The heater is off at power-on. It starts only when you set a target on the page
+- Stop switches the heater off and keeps it off until you set a new target
+- Targets must be a number from 1 to 300 C (`MAX_TARGET`). Anything else is refused
+- A target that was delayed on the network and arrives after Stop is refused
 
-## 🎯 Supported Boards
+The heater goes to zero power on the first bad sensor reading. It switches off, and stays off until you set a new target, when:
 
-- `esp32` - ESP32 DevKit
-- `esp32s3` - ESP32-S3
-- `esp32c5` - ESP32-C5 (WiFi 6)
-- `esp32cam` - ESP32-CAM
-- `esp8266` - ESP8266 (NodeMCU)
+- there are 5 bad readings in a row (5 seconds). A broken thermocouple wire counts as bad, and so does anything below 1 C or above 1000 C, because a dead MAX6675 board reads 0
+- the temperature passes 325 C (`CUTOFF`)
+- 5 minutes of full power do not raise the temperature by 2 C, for example because the sensor fell out
+- Wi-Fi has been down for a minute, because Stop could not reach the board
 
-## 🚀 Quick Start
+The page shows why the heater is off.
 
-### Prerequisites
+## Parts and wiring
 
-- [PlatformIO IDE](https://platformio.org/install/ide)
-- USB cable for programming
+| Part                    | Connect to                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------ |
+| MAX6675 SO, CS, SCK     | GPIO 19, 23, 18                                                                                  |
+| SSR control input       | GPIO 25 (1 kHz PWM), with a 10 kOhm resistor to ground so it stays off during reset and flashing |
+| Thermal fuse or cut-out | In series with the heater, separate from this board                                              |
 
-### Installation
+The fast PWM needs a random-turn-on SSR, or a MOSFET for a DC heater. A zero-crossing SSR gives far more power than asked for.
 
-1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
+## Set up
 
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
-
-## 📚 Dependencies
-
-Libraries (auto-installed by PlatformIO):
-
-- `me-no-dev/ESPAsyncWebServer`
-- `me-no-dev/AsyncTCP`
-- `br3ttb/PID`
-- `adafruit/MAX6675 library`
-
-## 🔌 Pin Configuration
-
-| Pin Name | GPIO |
-|----------|------|
-| SSR_PIN | GPIO 25 |
-
-## 🌐 Web Interface
-
-After uploading, open Serial Monitor to see the device IP address, then:
-1. Connect to the same WiFi network
-2. Open browser to `http://[device-ip]`
-3. Use the web dashboard to control the device
-
-## 📁 Project Structure
-
-```
-pid-temperature/
-├── platformio.ini    # Build configuration
-├── src/
-│   └── main.cpp      # Main application code
-└── README.md         # This file
-```
-
-## 🛠️ Build Commands
+1. Set `ssid` and `password` in `src/main.cpp`.
+2. Lower `MAX_TARGET` to the highest temperature your heater, container and wiring can take. The page's own limit of 300 is only a hint, the board checks the value.
+3. Tune `Kp`, `Ki` and `Kd` for your heater. The notes at the end of `src/main.cpp` describe how.
 
 ```bash
-# Build for default board
-pio run
-
-# Build for specific board
-pio run -e esp32
-pio run -e esp32cam
-
-# Upload firmware
-pio run -t upload
-
-# Clean build files
-pio run -t clean
-
-# Serial monitor
-pio device monitor
+pio run                 # compile for esp32
+pio run -t upload       # flash
+pio device monitor      # serial output at 115200 baud
 ```
 
-## 📖 License
+Requests: `/set?temp=200`, `/stop`, `/data`.
 
-MIT License - See LICENSE for details.
+## Limits
+
+- **Not safe for an unattended heater.** The code cannot detect an SSR that fails switched on, a sensor that is loose but still warms up, or a crash of the board itself.
+- The 5-minute check also stops a heater that is too weak to get near its target. Raise `STALL_MS` for a very large or slow load.
+- It cannot heat anything that starts below 1 C.
+- Only a lost Wi-Fi connection is noticed. If your phone leaves or the page is closed, heating to the last target continues.
+- The web page has no login: anyone on the same network can start the heater.
+- Only the `esp32` environment builds. The others in `platformio.ini` are missing their libraries or a valid board name, and GPIO 25 does not exist on an ESP32-S3.
