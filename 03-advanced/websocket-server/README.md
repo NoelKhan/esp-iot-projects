@@ -9,15 +9,15 @@ a simulator, and the other environments in `platformio.ini` were not built.
 ## What it does
 
 - LED on/off with PWM brightness, relay on/off
-- Ping button that shows the round trip
-- The same state at `/api/state`
+- Ping button: the reply appears in the page log. No round-trip time is calculated
+- LED, relay, brightness, temperature and humidity as JSON at `/api/state`
 
 ## Parts and wiring
 
-| Part         | Connect to |
-| ------------ | ---------- |
-| LED          | GPIO 2     |
-| Relay module | GPIO 5     |
+| Part         | Connect to                                                                                           |
+| ------------ | ---------------------------------------------------------------------------------------------------- |
+| LED          | GPIO 2                                                                                               |
+| Relay module | GPIO 5, active-high module only. An active-low module works in reverse and would be on from power-up |
 
 ## Set up
 

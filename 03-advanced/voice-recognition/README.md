@@ -13,11 +13,11 @@ a simulator.
 
 ## Parts and wiring
 
-| Part                  | Connect to       |
-| --------------------- | ---------------- |
-| INMP441 WS / SCK / SD | GPIO 15 / 2 / 13 |
-| LED                   | GPIO 4           |
-| Relays 1 / 2          | GPIO 5 / 18      |
+| Part                  | Connect to                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------- |
+| INMP441 WS / SCK / SD | GPIO 15 / 2 / 13. Power it from 3.3 V, not 5 V, and tie L/R to ground                                   |
+| LED                   | GPIO 4                                                                                                  |
+| Relays 1 / 2          | GPIO 5 / 18, active-high modules only. Active-low modules work in reverse and would be on from power-up |
 
 ## Set up
 

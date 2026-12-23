@@ -12,11 +12,12 @@ a simulator, and the other environments in `platformio.ini` were not built.
 
 ## Parts and wiring
 
-| Part       | Connect to                           |
-| ---------- | ------------------------------------ |
-| SDA / SCL  | GPIO 21 / 22, with 4.7 kOhm pull-ups |
-| A0, A1, A2 | Ground (address 0x50)                |
-| WP         | Ground, to allow writes              |
+| Part       | Connect to                                             |
+| ---------- | ------------------------------------------------------ |
+| VCC / GND  | 3.3 V / ground                                         |
+| SDA / SCL  | GPIO 21 / 22, with 4.7 kOhm pull-ups to 3.3 V, not 5 V |
+| A0, A1, A2 | Ground (address 0x50)                                  |
+| WP         | Ground, to allow writes                                |
 
 ## Set up
 

@@ -35,6 +35,8 @@ Libraries, installed by PlatformIO: `esp32async/ESPAsyncWebServer@^3.6.0`, `esp3
 
 ## Limits
 
+- An HTTPS webhook is called without checking the server's certificate, so someone intercepting the connection could read the URL and any key in it. The URL also sits in the firmware in plain text.
+- The serial log says "Notification sent" even when the webhook request fails.
 - The web page has no login: anyone on the same network can use it. That includes the camera.
 - The "live" picture is one still, taken when the page loads. It is not a video stream.
 - No motion sensor, audio or door lock. The buzzer pin (GPIO 15) is set up but never sounds.

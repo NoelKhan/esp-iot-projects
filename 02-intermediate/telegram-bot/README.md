@@ -15,11 +15,11 @@ a simulator, and the other environments in `platformio.ini` were not built.
 
 ## Parts and wiring
 
-| Part          | Connect to |
-| ------------- | ---------- |
-| LED           | GPIO 2     |
-| Relay module  | GPIO 25    |
-| Analog sensor | GPIO 34    |
+| Part          | Connect to                                                                                            |
+| ------------- | ----------------------------------------------------------------------------------------------------- |
+| LED           | GPIO 2                                                                                                |
+| Relay module  | GPIO 25, active-high module only. An active-low module works in reverse and would be on from power-up |
+| Analog sensor | GPIO 34                                                                                               |
 
 ## Set up
 

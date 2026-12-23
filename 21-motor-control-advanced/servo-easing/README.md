@@ -31,4 +31,4 @@ Libraries, installed by PlatformIO: `arminjo/ServoEasing @ ^3.2.1`, `madhephaest
 
 ## Limits
 
-- One servo, with no position feedback.
+- One servo, with no position feedback. The sketch does not know the starting angle, so the servo can jump at full speed at power-up. Keep the horn clear.

@@ -33,5 +33,6 @@ Libraries, installed by PlatformIO: `adafruit/Adafruit SSD1306@^2.5.13`, `adafru
 ## Limits
 
 - It asks for 40 kHz using `analogRead()`, which is slower than that on an ESP32, so expect the frequencies shown to be wrong until `SAMPLING_FREQUENCY` matches the real rate or sampling moves to I2S.
-- The lowest band includes the DC offset of the microphone.
+- The microphone's DC offset is not removed. It fills the lowest band, leaks into the second and is likely to hold the volume meter at 100. Removing it before the window (`FFT.dcRemoval()`) should fix all three.
+- The top band (20 to 25 kHz) is above half the sampling rate, so it is always empty.
 - The I2S wiring in the source comment is not implemented.

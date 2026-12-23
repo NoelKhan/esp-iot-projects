@@ -35,6 +35,7 @@ Libraries, installed by PlatformIO: `4-20ma/ModbusMaster@^2.0.1`.
 
 ## Limits
 
+- **Write commands are not checked.** Give both numbers, in decimal: `wh 5` or `wh 0x10 5` still sends a write, with an undefined value. Try it first on a device where a wrong write does no harm.
 - One slave at a time, with the address fixed at compile time.
 - A read is limited to 64 registers, the ModbusMaster buffer size.
 - Energy meters are wired to mains voltage. Have a qualified person do that part.

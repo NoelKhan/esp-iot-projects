@@ -10,7 +10,7 @@ a simulator, and the other environments in `platformio.ini` were not built.
 
 - Publishes `esp32/sensors` every ten seconds, plus `esp32/status` and `esp32/events`
 - Listens on `esp32/commands`, for example `{"action":"led","state":true}`
-- Last-will message when the board drops off
+- Last-will message on `esp32/status` when the board drops off. It is retained and not cleared on reconnect, so a new subscriber can see `"online":false` for a board that is running
 
 ## Parts and wiring
 
@@ -34,6 +34,7 @@ Libraries, installed by PlatformIO: `bblanchon/ArduinoJson@^7.0.4`, `knolleary/P
 
 ## Limits
 
+- MQTT runs unencrypted on port 1883, so the user name and password travel in plain text. Anyone who can publish to the broker can switch the LED or restart the board with `{"action":"reboot"}`.
 - Temperature and humidity are random numbers.
 - The relay and brightness commands only update the reported state; no pin is driven.
 - `publishInterval` on `esp32/config` is printed, not applied.

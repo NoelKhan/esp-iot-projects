@@ -8,7 +8,7 @@ a simulator, and the other environments in `platformio.ini` were not built.
 
 ## What it does
 
-- Speed from -255 to 255 per motor, 20 kHz PWM
+- Speed from -255 to 255 per motor, 20 kHz PWM. An L293D is rated for about 5 kHz: lower `PWM_FREQ` for it
 - Forward, reverse, left, right, stop and brake
 - Web page on port 80, polling `/api/status` once a second
 - Serial commands: `a:100`, `b:-50`, `forward`, `reverse`, `left`, `right`, `brake`, `stop`
@@ -35,6 +35,8 @@ Libraries, installed by PlatformIO: `bblanchon/ArduinoJson@^7.0.4`, `esp32async/
 
 ## Limits
 
+- `brake` keeps the last PWM duty, so it brakes weakly after a low speed and does nothing after `stop`. Do not use it to hold a load.
+- It waits for Wi-Fi at start, so serial commands do not work until it has connected once.
 - The web page has no login: anyone on the same network can use it.
 - Motors keep running if Wi-Fi drops; there is no watchdog.
 - Speed changes apply at once. The ramp code (`updateRamps()`) is there but never has anything to do.

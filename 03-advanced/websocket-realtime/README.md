@@ -14,12 +14,12 @@ a simulator, and the other environments in `platformio.ini` were not built.
 
 ## Parts and wiring
 
-| Part                     | Connect to |
-| ------------------------ | ---------- |
-| Analog temperature input | GPIO 34    |
-| Light sensor             | GPIO 35    |
-| LED                      | GPIO 2     |
-| Relay module             | GPIO 25    |
+| Part                     | Connect to                                                                                            |
+| ------------------------ | ----------------------------------------------------------------------------------------------------- |
+| Analog temperature input | GPIO 34                                                                                               |
+| Light sensor             | GPIO 35                                                                                               |
+| LED                      | GPIO 2                                                                                                |
+| Relay module             | GPIO 25, active-high module only. An active-low module works in reverse and would be on from power-up |
 
 ## Set up
 

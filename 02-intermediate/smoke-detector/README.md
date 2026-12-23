@@ -38,6 +38,8 @@ Libraries, installed by PlatformIO: `knolleary/PubSubClient@^2.8`, `esp32async/E
 
 ## Limits
 
+- `calibrate` only records a baseline for the status output and the MQTT message. It does not change the alarm thresholds.
+- The module's DO pin is only printed. It does not trigger the alarm.
 - It warms up for 60 seconds and does not monitor until that is over.
 - Without Wi-Fi, or while the broker is unreachable, it waits in a loop and does not monitor.
 - It cannot tell gases apart; the two levels are two thresholds on one reading.
