@@ -25,6 +25,9 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 #define LED_PIN 2
 #define RELAY_PIN 5
 
+// Many relay modules switch on when the pin is LOW. Set this to true for such a module.
+#define RELAY_ACTIVE_LOW false
+
 // ============ GLOBALS ============
 AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
@@ -40,6 +43,16 @@ struct SystemState {
   unsigned long uptime;
   int clientCount;
 } state = {false, false, 128, 25.0, 50.0, 0, 0, 0};
+
+// ============ RELAY ============
+int relayLevel(bool on) {
+  return on != RELAY_ACTIVE_LOW ? HIGH : LOW;
+}
+
+void setRelay(bool on) {
+  state.relayOn = on;
+  digitalWrite(RELAY_PIN, relayLevel(on));
+}
 
 // ============ WEB PAGE ============
 const char index_html[] PROGMEM = R"rawliteral(
@@ -159,7 +172,8 @@ const char index_html[] PROGMEM = R"rawliteral(
   
   <script>
     var ws;
-    var reconnectInterval;
+    // What the board last said. A tap asks for the opposite of this, so tapping twice asks for the same thing twice.
+    var confirmed = {};
     
     function connect() {
       ws = new WebSocket('ws://' + window.location.hostname + '/ws');
@@ -167,13 +181,13 @@ const char index_html[] PROGMEM = R"rawliteral(
       ws.onopen = function() {
         document.getElementById('status').className = 'status connected';
         log('Connected to WebSocket', 'in');
-        clearInterval(reconnectInterval);
       };
       
       ws.onclose = function() {
         document.getElementById('status').className = 'status disconnected';
         log('Disconnected', 'error');
-        reconnectInterval = setInterval(connect, 3000);
+        confirmed = {};
+        setTimeout(connect, 3000);
       };
       
       ws.onmessage = function(event) {
@@ -187,9 +201,11 @@ const char index_html[] PROGMEM = R"rawliteral(
         if (data.uptime !== undefined) document.getElementById('uptime').textContent = formatUptime(data.uptime);
         
         if (data.ledOn !== undefined) {
+          confirmed.led = data.ledOn;
           document.getElementById('ledToggle').className = 'toggle' + (data.ledOn ? ' on' : '');
         }
         if (data.relayOn !== undefined) {
+          confirmed.relay = data.relayOn;
           document.getElementById('relayToggle').className = 'toggle' + (data.relayOn ? ' on' : '');
         }
         if (data.brightness !== undefined) {
@@ -200,13 +216,21 @@ const char index_html[] PROGMEM = R"rawliteral(
     }
     
     function send(obj) {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        log('Not connected, nothing sent', 'error');
+        return;
+      }
       var msg = JSON.stringify(obj);
       ws.send(msg);
       log('→ ' + msg, 'out');
     }
     
     function toggle(device) {
-      send({ action: 'toggle', device: device });
+      if (confirmed[device] === undefined) {
+        log('Not connected, nothing sent', 'error');
+        return;
+      }
+      send({ action: 'set', device: device, on: !confirmed[device] });
     }
     
     function setBrightness(val) {
@@ -271,17 +295,22 @@ void handleWebSocketMessage(AsyncWebSocketClient *client, uint8_t *data, size_t 
   
   String action = doc["action"];
   
-  if (action == "toggle") {
+  if (action == "set") {
+    // The message says which state is wanted, so a repeated or late "off" can never switch something on
     String device = doc["device"];
+    if (!doc["on"].is<bool>()) {
+      Serial.println("Ignored: \"on\" must be true or false");
+      return;
+    }
+    bool on = doc["on"];
     
     if (device == "led") {
-      state.ledOn = !state.ledOn;
+      state.ledOn = on;
       applyLed();
       Serial.printf("LED: %s\n", state.ledOn ? "ON" : "OFF");
     }
     else if (device == "relay") {
-      state.relayOn = !state.relayOn;
-      digitalWrite(RELAY_PIN, state.relayOn);
+      setRelay(on);
       Serial.printf("Relay: %s\n", state.relayOn ? "ON" : "OFF");
     }
     
@@ -363,6 +392,11 @@ void updateSensors() {
 
 // ============ SETUP ============
 void setup() {
+  // Relay off first. The level is set before the pin becomes an output, so the relay does not click on.
+  digitalWrite(RELAY_PIN, relayLevel(false));
+  pinMode(RELAY_PIN, OUTPUT);
+  setRelay(false);
+  
   Serial.begin(115200);
   delay(1000);
   
@@ -371,7 +405,6 @@ void setup() {
   
   // Initialize pins
   pinMode(LED_PIN, OUTPUT);
-  pinMode(RELAY_PIN, OUTPUT);
   
   #ifdef ESP32
     // PWM for brightness control
