@@ -1,88 +1,49 @@
-# ⚙️ Pwm Motor Control
+# PWM motor control
 
-PWM Motor Controller
+Drives one DC motor through an L298N H-bridge from a slider on a web page.
 
-## 📋 Overview
+**Status: compiles, not tested on hardware.** The `esp32` environment (`esp32dev`) compiled and linked on
+2026-12-24. The rules below passed a test with simulated parts. Nothing has been run on a real board or motor.
 
-**Category**: 03 Advanced
+## What it does
 
-### Features
+- Speed from -255 to 255 with a slider, 5 kHz PWM
+- **The motor runs only while the page keeps asking.** The page repeats the speed four times a second. The board stops the motor one second after the last one, so also when the page is closed, the phone sleeps or Wi-Fi drops
+- The slider keeps its speed while the page is open and visible. Switching to another tab or app stops the motor
+- After a stop, whatever caused it, nothing starts again by itself. A start that was delayed on the network and arrives after the stop is refused
+- One page drives at a time. Every page can stop the motor
+- The page shows the speed the board reports. It says so when STOP has not reached the board, and keeps trying
+- STOP lets the motor turn freely. BRAKE brakes at full strength until the next command
 
-- ✅ Web Dashboard
+## Parts and wiring
 
-## 🎯 Supported Boards
+| L298N        | Connect to                                   |
+| ------------ | -------------------------------------------- |
+| ENA (speed)  | GPIO 25. Take the jumper off ENA             |
+| IN1 / IN2    | GPIO 26 / 27                                 |
+| OUT1 / OUT2  | The motor                                    |
+| Motor supply | Its own supply that suits the motor          |
+| GND          | Motor supply ground and ESP32 ground, joined |
 
-- `esp32` - ESP32 DevKit
-- `esp32s3` - ESP32-S3
-- `esp32c5` - ESP32-C5 (WiFi 6)
-- `esp32cam` - ESP32-CAM
-- `esp8266` - ESP8266 (NodeMCU)
+## Set up
 
-## 🚀 Quick Start
-
-### Prerequisites
-
-- [PlatformIO IDE](https://platformio.org/install/ide)
-- USB cable for programming
-
-### Installation
-
-1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
-
-## 📚 Dependencies
-
-Libraries (auto-installed by PlatformIO):
-
-- `me-no-dev/ESPAsyncWebServer`
-- `me-no-dev/AsyncTCP`
-
-## 🌐 Web Interface
-
-After uploading, open Serial Monitor to see the device IP address, then:
-1. Connect to the same WiFi network
-2. Open browser to `http://[device-ip]`
-3. Use the web dashboard to control the device
-
-## 📁 Project Structure
-
-```
-pwm-motor-control/
-├── platformio.ini    # Build configuration
-├── src/
-│   └── main.cpp      # Main application code
-└── README.md         # This file
-```
-
-## 🛠️ Build Commands
+1. Set `ssid` and `password` in `src/main.cpp`.
+2. Make sure the motor can turn freely for the first test.
 
 ```bash
-# Build for default board
-pio run
-
-# Build for specific board
-pio run -e esp32
-pio run -e esp32cam
-
-# Upload firmware
-pio run -t upload
-
-# Clean build files
-pio run -t clean
-
-# Serial monitor
-pio device monitor
+pio run                 # compile for esp32
+pio run -t upload       # flash
+pio device monitor      # serial output at 115200 baud, shows the address of the page
 ```
 
-## 📖 License
+Web requests: `/motor?speed=100` (runs for one second, repeat it to go on), `/motor?speed=0`, `/motor?speed=0&brake=1`, `/status`.
 
-MIT License - See LICENSE for details.
+## Limits
+
+- **Don't rely on this to keep people safe.** If the board hangs, the motor keeps its last speed. Add a switch that cuts the motor supply.
+- The web page is the only control. Without Wi-Fi the motor cannot be started.
+- A weak Wi-Fi link that loses more than a second of requests stops the motor. Move the slider again to go on.
+- The web page has no login: anyone on the same network can drive the motor.
+- BRAKE short-circuits the motor through the driver. It slows a load down but does not hold it like a mechanical brake.
+- Speed changes apply at once, there is no ramp.
+- The other environments in `platformio.ini` (`esp32s3`, `esp32c5`, `esp32cam`, `esp8266`) do not build.
