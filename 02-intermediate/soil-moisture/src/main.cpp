@@ -45,7 +45,7 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 #define MAX_WATERINGS_WITHOUT_RISE 3
 #define MIN_RISE 5                // % moisture that counts as wetter
 #define RISE_READINGS 30          // The rise must last for this many readings in a row (1 minute)
-#define MAX_WATERINGS_PER_DAY 6   // Automatic waterings in 24 hours
+#define MAX_WATERINGS_PER_DAY 6   // Automatic waterings in any 24 hours
 
 // ============ GLOBALS ============
 AsyncWebServer server(80);
@@ -182,8 +182,8 @@ float moistureBefore = 0;        // The average when it started
 int wetterReadings = 0;          // Readings in a row that were clearly wetter than before
 bool gotWetter = false;
 int wateringsWithoutRise = 0;
-int wateringsToday = 0;
-unsigned long dayStart = 0;
+unsigned long wateringTimes[MAX_WATERINGS_PER_DAY];  // Automatic waterings in the last 24 hours, oldest first
+int recentWaterings = 0;
 
 void forgetWaterings() {
   waitingForRise = false;
@@ -196,7 +196,15 @@ bool sensorOk() {
   return rawReading >= low && rawReading <= high;
 }
 
+void forgetOldWaterings() {
+  while (recentWaterings > 0 && millis() - wateringTimes[0] >= 24UL * 3600000UL) {
+    recentWaterings--;
+    for (int i = 0; i < recentWaterings; i++) wateringTimes[i] = wateringTimes[i + 1];
+  }
+}
+
 void checkAutoWatering() {
+  forgetOldWaterings();
   static bool wasEnabled = true;
   bool enabled = autoWateringEnabled;
   if (enabled && !wasEnabled) {
@@ -218,11 +226,11 @@ void checkAutoWatering() {
     if (wetterReadings >= RISE_READINGS) gotWetter = true;
   }
   
-  if (millis() - dayStart >= 24UL * 3600000UL) {
-    dayStart = millis();
-    wateringsToday = 0;
-    if (problem == PROBLEM_DAILY_LIMIT) problem = PROBLEM_NONE;
-  }
+  PlantProfile& profile = profiles[currentProfile];
+  bool dry = moisturePercent < profile.dryThreshold;
+  bool limitReached = recentWaterings >= MAX_WATERINGS_PER_DAY;
+  if (enabled && dry && limitReached) problem = PROBLEM_DAILY_LIMIT;
+  else if (problem == PROBLEM_DAILY_LIMIT) problem = PROBLEM_NONE;
   
   if (!enabled) return;
   if (pumpRunning) return;
@@ -245,15 +253,9 @@ void checkAutoWatering() {
     }
   }
   
-  PlantProfile& profile = profiles[currentProfile];
-  
-  if (moisturePercent < profile.dryThreshold) {
-    if (wateringsToday >= MAX_WATERINGS_PER_DAY) {
-      problem = PROBLEM_DAILY_LIMIT;
-      return;
-    }
+  if (dry && !limitReached) {
     Serial.println("🚨 Soil too dry! Starting watering...");
-    wateringsToday++;
+    wateringTimes[recentWaterings++] = millis();
     waitingForRise = true;
     moistureBefore = averageMoisture;
     wetterReadings = 0;

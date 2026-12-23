@@ -9,7 +9,7 @@ board, and the other environments in `platformio.ini` were not built.
 ## What it does
 
 - Waters for 5 seconds when the soil is drier than the chosen plant profile, at most once an hour
-  and 6 times in 24 hours
+  and 6 times in any 24 hours
 - Waits an hour after every start before it waters by itself, so repeated power cuts cannot flood the pot
 - Switches auto watering off after 3 waterings that did not make the soil wetter, and says so on the page. That
   covers a sensor that fell out, an empty tank and a blocked pipe

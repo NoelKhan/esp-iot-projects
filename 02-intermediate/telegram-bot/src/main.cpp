@@ -213,6 +213,16 @@ bool skipUnreadableMessage() {
   if (id > 0 && timesSeen >= 5) {
     bot.last_message_received = id;
     Serial.println("⚠️ Skipped a message that is too long to read");
+    
+    // It may have been a /relay_off, for example sent as a reply to a long message. So switch off and say so.
+    // The sender comes before the text, so it is in the part that was read.
+    int from = answer.indexOf("\"from\":{\"id\":");
+    String userId = from < 0 ? String("") : String(answer.substring(from + 13).toInt());
+    if (isAuthorized(userId)) {
+      setRelay(false);
+      bot.sendMessage(userId, "⚠️ Your message was too long to read, so the relay is now OFF. "
+                              "Send commands as a new message, not as a reply.", "");
+    }
   }
   waitingId = id;
   return true;
@@ -250,6 +260,10 @@ void setup() {
   
   // Set the clock, so the age of a message can be checked
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+  
+#ifdef ESP32
+  bot.maxMessageLength = 4000;  // The default of 1500 is too short for a command sent as a reply to a longer message
+#endif
   
   // Secure connection for Telegram
   client.setCACert(TELEGRAM_CERTIFICATE_ROOT);
