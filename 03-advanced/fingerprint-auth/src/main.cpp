@@ -19,10 +19,16 @@
 
 #include <ESPAsyncWebServer.h>
 #include <ArduinoJson.h>
+#include <atomic>
 
 // ============ CONFIGURATION ============
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+
+// Login for the web page. While the password has fewer than 8 characters the page is switched off,
+// so nobody can add or delete fingerprints.
+const char* ADMIN_USER = "admin";
+const char* ADMIN_PASSWORD = "";
 
 // Fingerprint sensor (UART)
 #define FP_RX 16
@@ -37,6 +43,7 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 // Security settings
 #define MAX_USERS 127       // R307 can store 127 fingerprints
 #define LOCK_DURATION 5000  // ms to unlock door
+#define ENROLL_WAIT 20000   // ms to wait for each step of an enrolment
 
 // ============ GLOBALS ============
 AsyncWebServer server(80);
@@ -55,12 +62,15 @@ struct User {
   uint16_t accessCount;
 };
 
-User users[MAX_USERS];
-int userCount = 0;
+User users[MAX_USERS + 1];  // by fingerprint ID, 1 to MAX_USERS. 0 is not used
 
-bool enrollMode = false;
-uint8_t enrollID = 0;
-String enrollName = "";
+// Only loop() talks to the sensor and changes users[]. The web task leaves one job at a time here.
+enum Job : uint8_t { JOB_NONE, JOB_ENROLL, JOB_DELETE, JOB_CLEAR };
+std::atomic<uint8_t> job{JOB_NONE};  // set last by the web task, cleared by loop() when the job is finished
+int jobID = 0;
+char jobName[32] = "";
+std::atomic<bool> cancelEnroll{false};
+std::atomic<const char*> message{""};  // result of the last job, shown on the page
 
 // Access log
 #define LOG_SIZE 50
@@ -114,17 +124,26 @@ int getFingerprintID() {
   return -1;
 }
 
+// Waits until a finger is on the sensor (or off it). False when time runs out or the admin cancels.
+bool waitForFinger(bool present) {
+  unsigned long start = millis();
+  while (millis() - start < ENROLL_WAIT && !cancelEnroll) {
+    uint8_t p = finger.getImage();
+    if (p == (present ? FINGERPRINT_OK : FINGERPRINT_NOFINGER)) return true;
+    delay(50);
+  }
+  Serial.println("❌ Enrolment timed out or was cancelled, nothing stored");
+  return false;
+}
+
 bool enrollFingerprint(uint8_t id) {
-  int p = -1;
+  int p;
   
   Serial.printf("⏳ Enrolling ID #%d\n", id);
   Serial.println("   Place finger on sensor...");
   
-  // Wait for finger
-  while (p != FINGERPRINT_OK) {
-    p = finger.getImage();
-    delay(50);
-  }
+  message = "Place the finger on the sensor";
+  if (!waitForFinger(true)) return false;
   
   p = finger.image2Tz(1);
   if (p != FINGERPRINT_OK) {
@@ -133,18 +152,13 @@ bool enrollFingerprint(uint8_t id) {
   }
   
   Serial.println("   Remove finger...");
+  message = "Remove the finger";
   delay(2000);
-  
-  while (finger.getImage() != FINGERPRINT_NOFINGER) {
-    delay(50);
-  }
+  if (!waitForFinger(false)) return false;
   
   Serial.println("   Place same finger again...");
-  p = -1;
-  while (p != FINGERPRINT_OK) {
-    p = finger.getImage();
-    delay(50);
-  }
+  message = "Place the same finger again";
+  if (!waitForFinger(true)) return false;
   
   p = finger.image2Tz(2);
   if (p != FINGERPRINT_OK) {
@@ -160,6 +174,7 @@ bool enrollFingerprint(uint8_t id) {
   }
   
   // Store model
+  if (cancelEnroll) return false;
   p = finger.storeModel(id);
   if (p == FINGERPRINT_OK) {
     Serial.printf("✅ Fingerprint stored as ID #%d\n", id);
@@ -182,30 +197,75 @@ bool deleteFingerprint(uint8_t id) {
   return false;
 }
 
-void emptyDatabase() {
-  finger.emptyDatabase();
-  Serial.println("🗑️  Database cleared");
+// ============ USER MANAGEMENT ============
+// The list of allowed users is kept in flash, because the sensor only stores fingerprints, not who may enter.
+String userKey(int id) {
+  return "u" + String(id);
 }
 
-// ============ USER MANAGEMENT ============
-void addUser(uint8_t id, const char* name) {
+void loadUsers() {
+#ifdef ESP32
+  prefs.begin("fingerprints", false);
+  for (int id = 1; id <= MAX_USERS; id++) {
+    if (!prefs.isKey(userKey(id).c_str())) continue;
+    users[id].id = id;
+    strlcpy(users[id].name, prefs.getString(userKey(id).c_str(), "").c_str(), sizeof(users[id].name));
+    users[id].active = true;
+  }
+#endif
+}
+
+// False when the user works now but will be forgotten at the next restart.
+bool addUser(uint8_t id, const char* name) {
   users[id].id = id;
-  strncpy(users[id].name, name, 31);
-  users[id].active = true;
+  strlcpy(users[id].name, name, sizeof(users[id].name));
   users[id].lastAccess = 0;
   users[id].accessCount = 0;
-  
-  if (id >= userCount) {
-    userCount = id + 1;
-  }
-  
+  users[id].active = true;
   Serial.printf("👤 User added: %s (ID: %d)\n", name, id);
+#ifdef ESP32
+  return prefs.putString(userKey(id).c_str(), users[id].name) > 0;
+#else
+  return false;
+#endif
 }
 
-void removeUser(uint8_t id) {
+// Takes the access away first, here and in flash, and only then erases the sensor. If the sensor
+// fails, the fingerprint is still stored there but no longer opens the door.
+bool removeUser(uint8_t id) {
   users[id].active = false;
-  deleteFingerprint(id);
+  bool saved = true;
+#ifdef ESP32
+  if (prefs.isKey(userKey(id).c_str())) saved = prefs.remove(userKey(id).c_str());
+#endif
   Serial.printf("👤 User removed: ID %d\n", id);
+  return deleteFingerprint(id) && saved;
+}
+
+bool removeAllUsers() {
+  for (User& user : users) user.active = false;
+  bool saved = true;
+#ifdef ESP32
+  saved = prefs.clear();
+#endif
+  bool erased = finger.emptyDatabase() == FINGERPRINT_OK;
+  Serial.println(erased && saved ? "🗑️  Database cleared" : "❌ Database not fully cleared");
+  return erased && saved;
+}
+
+// Runs in loop(). The ID was checked by the web handler.
+void runJob() {
+  int id = jobID;
+  if (job == JOB_ENROLL) {
+    if (!enrollFingerprint(id)) message = "Enrolment failed, timed out or was cancelled. Nobody was added.";
+    else if (!addUser(id, jobName)) message = "Enrolled, but not saved: this user is forgotten at the next restart.";
+    else message = "Enrolled";
+  } else if (job == JOB_DELETE) {
+    message = removeUser(id) ? "Deleted" : "Locked out for now, but the board could not erase everything, so this finger may open the door again after a restart. Use Clear All.";
+  } else {
+    message = removeAllUsers() ? "All fingerprints erased" : "Everybody is locked out for now, but the board could not erase everything, so old fingers may open the door again after a restart. Press Clear All again.";
+  }
+  job = JOB_NONE;
 }
 
 // ============ ACCESS CONTROL ============
@@ -295,6 +355,7 @@ const char index_html[] PROGMEM = R"rawliteral(
       <h2 style="margin-bottom:15px">👥 Registered Users (<span id="userCount">0</span>)</h2>
       <button class="btn-enroll" onclick="toggleEnroll()">➕ Enroll New User</button>
       <button class="btn-clear" onclick="clearAll()">🗑️ Clear All</button>
+      <button class="btn-clear" onclick="send('cancel')">✋ Cancel Enrolment</button>
       
       <div id="enrollForm" class="enroll-form" style="display:none; margin-top:20px">
         <h3>Enroll New Fingerprint</h3>
@@ -327,25 +388,22 @@ const char index_html[] PROGMEM = R"rawliteral(
         return;
       }
       
-      fetch('/api/enroll?id=' + id + '&name=' + encodeURIComponent(name))
-        .then(r => r.text())
-        .then(() => {
-          document.getElementById('status').textContent = 'Place finger on sensor...';
-          document.getElementById('status').style.display = 'block';
-          toggleEnroll();
-        });
+      send('enroll', {id, name}).then(ok => { if (ok) toggleEnroll(); });
+    }
+    
+    // The X-Admin header keeps other websites from sending these requests through your browser.
+    function send(action, values = {}) {
+      return fetch('/api/' + action, {method: 'POST', headers: {'X-Admin': '1'}, body: new URLSearchParams(values)})
+        .then(r => r.text().then(t => { if (!r.ok) alert(t); update(); return r.ok; }))
+        .catch(() => { alert('No answer from the board. Nothing may have changed.'); return false; });
     }
     
     function deleteUser(id) {
-      if (confirm('Delete user ID ' + id + '?')) {
-        fetch('/api/delete?id=' + id).then(() => update());
-      }
+      if (confirm('Delete user ID ' + id + '?')) send('delete', {id});
     }
     
     function clearAll() {
-      if (confirm('Delete ALL fingerprints?')) {
-        fetch('/api/clear').then(() => update());
-      }
+      if (confirm('Delete ALL fingerprints?')) send('clear');
     }
     
     function update() {
@@ -353,6 +411,9 @@ const char index_html[] PROGMEM = R"rawliteral(
         .then(r => r.json())
         .then(d => {
           document.getElementById('userCount').textContent = d.users.length;
+          const status = document.getElementById('status');
+          status.textContent = d.message;
+          status.style.display = d.message ? 'block' : 'none';
           
           const usersList = document.getElementById('users');
           if (d.users.length === 0) {
@@ -385,6 +446,56 @@ const char index_html[] PROGMEM = R"rawliteral(
 </html>
 )rawliteral";
 
+// ============ WEB REQUESTS ============
+// Every route needs the admin login, the user list included.
+bool isAdmin(AsyncWebServerRequest *request) {
+  if (strlen(ADMIN_PASSWORD) < 8) {
+    request->send(403, "text/plain", "Set ADMIN_PASSWORD (8 characters or more) in src/main.cpp and flash the board again.");
+    return false;
+  }
+  if (!request->authenticate(ADMIN_USER, ADMIN_PASSWORD)) {
+    request->requestAuthentication();
+    return false;
+  }
+  return true;
+}
+
+// For requests that change something: also refuses those another website makes the admin's browser send.
+bool isAdminAction(AsyncWebServerRequest *request) {
+  if (!isAdmin(request)) return false;
+  if (!request->hasHeader("X-Admin")) {
+    request->send(403, "text/plain", "Missing X-Admin header");
+    return false;
+  }
+  return true;
+}
+
+// The whole text must be a number from 1 to MAX_USERS. Returns 0 if not.
+int parseID(AsyncWebServerRequest *request) {
+  if (!request->hasParam("id", true)) return 0;
+  const String& text = request->getParam("id", true)->value();
+  int id = 0;
+  for (size_t i = 0; i < text.length(); i++) {
+    if (text[i] < '0' || text[i] > '9') return 0;
+    id = id * 10 + (text[i] - '0');
+    if (id > MAX_USERS) return 0;
+  }
+  return id;
+}
+
+void startJob(AsyncWebServerRequest *request, Job wanted, int id = 0, const char* name = "") {
+  if (job != JOB_NONE) {
+    request->send(409, "text/plain", "Busy. Wait for the running enrolment or cancel it.");
+    return;
+  }
+  jobID = id;
+  strlcpy(jobName, name, sizeof(jobName));
+  cancelEnroll = false;
+  message = "Working...";
+  job = wanted;
+  request->send(202, "text/plain", "Started");
+}
+
 // ============ SETUP ============
 void setup() {
   Serial.begin(115200);
@@ -393,13 +504,12 @@ void setup() {
   Serial.println("\n🔒 Fingerprint Access Control");
   Serial.println("==============================\n");
   
-  // Initialize pins
+  // Initialize pins, door locked
+  digitalWrite(RELAY_PIN, LOW);
   pinMode(RELAY_PIN, OUTPUT);
   pinMode(GREEN_LED, OUTPUT);
   pinMode(RED_LED, OUTPUT);
   pinMode(BUZZER_PIN, OUTPUT);
-  
-  digitalWrite(RELAY_PIN, LOW);
   
   // Initialize fingerprint sensor
   if (!initFingerprint()) {
@@ -412,25 +522,25 @@ void setup() {
     }
   }
   
-  // Connect WiFi
-  Serial.print("\nConnecting to WiFi");
+  loadUsers();
+  
+  // Connect in the background, the door works without Wi-Fi
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
-  }
-  Serial.println("\n✅ Connected: " + WiFi.localIP().toString());
+  if (strlen(ADMIN_PASSWORD) < 8) Serial.println("⚠️  ADMIN_PASSWORD is not set: the web page is off and no fingerprints can be added");
   
   // Web routes
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
+    if (!isAdmin(request)) return;
     request->send(200, "text/html", index_html);
   });
   
   server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest *request){
+    if (!isAdmin(request)) return;
     JsonDocument doc;
+    doc["message"] = message.load();
     
     JsonArray usersArr = doc["users"].to<JsonArray>();
-    for (int i = 0; i < userCount; i++) {
+    for (int i = 1; i <= MAX_USERS; i++) {
       if (users[i].active) {
         JsonObject u = usersArr.add<JsonObject>();
         u["id"] = users[i].id;
@@ -457,48 +567,51 @@ void setup() {
     request->send(200, "application/json", response);
   });
   
-  server.on("/api/enroll", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("id") && request->hasParam("name")) {
-      enrollID = request->getParam("id")->value().toInt();
-      enrollName = request->getParam("name")->value();
-      enrollMode = true;
-      request->send(200, "text/plain", "OK");
+  server.on("/api/enroll", HTTP_POST, [](AsyncWebServerRequest *request){
+    if (!isAdminAction(request)) return;
+    int id = parseID(request);
+    if (!id || !request->hasParam("name", true) || request->getParam("name", true)->value().length() == 0) {
+      request->send(400, "text/plain", "Needs a name and an ID from 1 to 127");
+    } else if (users[id].active) {
+      request->send(409, "text/plain", "This ID is in use. Delete it first or take another one.");
     } else {
-      request->send(400, "text/plain", "Missing parameters");
+      startJob(request, JOB_ENROLL, id, request->getParam("name", true)->value().c_str());
     }
   });
   
-  server.on("/api/delete", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("id")) {
-      uint8_t id = request->getParam("id")->value().toInt();
-      removeUser(id);
-      request->send(200, "text/plain", "OK");
-    } else {
-      request->send(400, "text/plain", "Missing ID");
-    }
-  });
-  
-  server.on("/api/clear", HTTP_GET, [](AsyncWebServerRequest *request){
-    emptyDatabase();
-    userCount = 0;
+  server.on("/api/cancel", HTTP_POST, [](AsyncWebServerRequest *request){
+    if (!isAdminAction(request)) return;
+    cancelEnroll = true;
     request->send(200, "text/plain", "OK");
+  });
+  
+  server.on("/api/delete", HTTP_POST, [](AsyncWebServerRequest *request){
+    if (!isAdminAction(request)) return;
+    int id = parseID(request);
+    if (id) startJob(request, JOB_DELETE, id);
+    else request->send(400, "text/plain", "Needs an ID from 1 to 127");
+  });
+  
+  server.on("/api/clear", HTTP_POST, [](AsyncWebServerRequest *request){
+    if (isAdminAction(request)) startJob(request, JOB_CLEAR);
   });
   
   server.begin();
   
-  Serial.println("\n📱 Dashboard: http://" + WiFi.localIP().toString());
   Serial.println("\n🔒 System ready - waiting for fingerprint\n");
 }
 
 // ============ LOOP ============
 void loop() {
-  // Enroll mode
-  if (enrollMode) {
-    if (enrollFingerprint(enrollID)) {
-      addUser(enrollID, enrollName.c_str());
-    }
-    enrollMode = false;
-    enrollName = "";
+  static bool online = false;
+  if (online != (WiFi.status() == WL_CONNECTED)) {
+    online = !online;
+    if (online) Serial.println("📱 Dashboard: http://" + WiFi.localIP().toString());
+    else Serial.println("❌ WiFi lost, the door keeps working");
+  }
+  
+  if (job != JOB_NONE) {
+    runJob();
     return;
   }
   
@@ -506,7 +619,7 @@ void loop() {
   int id = getFingerprintID();
   
   if (id >= 0) {
-    if (users[id].active) {
+    if (id >= 1 && id <= MAX_USERS && users[id].active) {
       grantAccess(id);
     } else {
       denyAccess();
