@@ -39,6 +39,7 @@ void writeSingleRegister(uint16_t address, uint16_t value);
 void writeSingleCoil(uint16_t address, bool value);
 void printModbusError(uint8_t error);
 void readSDM120();
+bool parseTwo(const String& cmd, long& first, long& second);
 
 // Pre/Post transmission callbacks for RS485 direction control
 void preTransmission() {
@@ -246,37 +247,43 @@ void setup() {
   Serial.println("   sdm               - Read SDM120 meter\n");
 }
 
+// ============ COMMAND PARSING ============
+// Reads "<command> <register> <number>". False unless there are exactly two decimal numbers
+// and the register is a valid Modbus address, so a mistyped command never reaches the bus.
+bool parseTwo(const String& cmd, long& first, long& second) {
+  char extra;
+  return sscanf(cmd.c_str(), "%*s %ld %ld %c", &first, &second, &extra) == 2
+      && first >= 0 && first <= 65535;
+}
+
 // ============ LOOP ============
 void loop() {
   // Handle Serial commands
   if (Serial.available()) {
     String cmd = Serial.readStringUntil('\n');
     cmd.trim();
+    long addr, number;
     
     if (cmd.startsWith("rh ")) {
-      int addr, count;
-      sscanf(cmd.c_str(), "rh %d %d", &addr, &count);
-      readHoldingRegisters(addr, count);
+      if (parseTwo(cmd, addr, number) && number >= 1 && number <= 65535) readHoldingRegisters(addr, number);
+      else Serial.println("❌ Not sent. Use: rh <addr> <count>, in decimal");
     }
     else if (cmd.startsWith("ri ")) {
-      int addr, count;
-      sscanf(cmd.c_str(), "ri %d %d", &addr, &count);
-      readInputRegisters(addr, count);
+      if (parseTwo(cmd, addr, number) && number >= 1 && number <= 65535) readInputRegisters(addr, number);
+      else Serial.println("❌ Not sent. Use: ri <addr> <count>, in decimal");
     }
     else if (cmd.startsWith("rc ")) {
-      int addr, count;
-      sscanf(cmd.c_str(), "rc %d %d", &addr, &count);
-      readCoils(addr, count);
+      if (parseTwo(cmd, addr, number) && number >= 1 && number <= 65535) readCoils(addr, number);
+      else Serial.println("❌ Not sent. Use: rc <addr> <count>, in decimal");
     }
     else if (cmd.startsWith("wh ")) {
-      int addr, value;
-      sscanf(cmd.c_str(), "wh %d %d", &addr, &value);
-      writeSingleRegister(addr, value);
+      // Negative values are allowed for signed registers
+      if (parseTwo(cmd, addr, number) && number >= -32768 && number <= 65535) writeSingleRegister(addr, number);
+      else Serial.println("❌ Not sent. Use: wh <addr> <value>, in decimal");
     }
     else if (cmd.startsWith("wc ")) {
-      int addr, value;
-      sscanf(cmd.c_str(), "wc %d %d", &addr, &value);
-      writeSingleCoil(addr, value == 1);
+      if (parseTwo(cmd, addr, number) && (number == 0 || number == 1)) writeSingleCoil(addr, number == 1);
+      else Serial.println("❌ Not sent. Use: wc <addr> <0/1>, in decimal");
     }
     else if (cmd == "sdm") {
       readSDM120();
