@@ -53,7 +53,7 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 #define STEPS_PER_MM 80         // Common for a 20-tooth pulley and a GT2 belt
 
 // Limits
-#define MAX_TRAVEL_MM 300       // Length of the longest axis. Moves and homing never go further than this
+#define MAX_TRAVEL_MM 300       // Length of the longest axis. Limits homing, each single move and, once the position is known, the total
 #define HOMING_SPEED 500        // steps/sec
 #define HOMING_SLOW_SPEED 100   // steps/sec
 #define HOMING_BACKOFF 200      // steps
@@ -159,7 +159,12 @@ void startMove(const Command& command, bool relative) {
     long now = motors[i]->currentPosition();
     long steps = lroundf(command.mm[i] * STEPS_PER_MM);
     target[i] = !command.given[i] ? now : relative ? now + steps : steps;
-    if (positionKnown && target[i] != now && labs(target[i]) > (long)MAX_TRAVEL_MM * STEPS_PER_MM) {
+    if (target[i] == now) continue;
+    if (homed && target[i] < 0) {
+      fail("That move would go past the endstop.");
+      return;
+    }
+    if (positionKnown && labs(target[i]) > (long)MAX_TRAVEL_MM * STEPS_PER_MM) {
       fail("That move is longer than MAX_TRAVEL_MM allows.");
       return;
     }
@@ -180,19 +185,15 @@ void startHomingPhase(Activity phase, float speed) {
 void startHomingAxis(int axis) {
   homingAxis = axis;
   Serial.printf("🏠 Homing %c axis...\n", axisNames[axis]);
-  startHomingPhase(HOMING_FAST, -HOMING_SPEED);
+  // Already on its switch, for example because it was homed before: first move off it
+  if (digitalRead(endstopPins[axis]) != HIGH) startHomingPhase(HOMING_BACK, HOMING_SPEED);
+  else startHomingPhase(HOMING_FAST, -HOMING_SPEED);
 }
 
 void startHoming() {
   if (!motorsEnabled) {
     fail("Motors are off. Switch them on first.");
     return;
-  }
-  for (int i = 0; i < 3; i++) {
-    if (digitalRead(endstopPins[i]) != HIGH) {
-      fail("Homing not started: an endstop is already pressed, or its wire or resistor is missing.");
-      return;
-    }
   }
   homed = false;
   positionKnown = false;
@@ -220,7 +221,7 @@ void updateHoming() {
     if (travelled < HOMING_BACKOFF) {
       motor.runSpeed();
     } else if (digitalRead(endstopPins[homingAxis]) != HIGH) {
-      fail("Homing stopped: an endstop stays pressed.");
+      fail("Homing stopped: an endstop stays pressed, or its resistor is missing.");
     } else {
       startHomingPhase(HOMING_SLOW, -HOMING_SLOW_SPEED);
     }
@@ -269,6 +270,7 @@ void runCommand(const Command& command) {
       }
       for (int i = 0; i < 3; i++) motors[i]->setCurrentPosition(0);
       positionKnown = true;
+      homed = false;  // Zero is no longer at the endstops
       break;
     case REPORT:
       Serial.printf("Position: X:%.2f Y:%.2f Z:%.2f%s\n",
@@ -361,6 +363,7 @@ bool addCommand(CommandType type) {
   return addCommand(command);
 }
 
+// disableRequested is set before stopRequested, so loop() sees both once it sees the stop
 void requestStop(bool alsoDisable) {
   dropUntil = queueEnd.load();
   if (alsoDisable) disableRequested = true;
@@ -382,12 +385,14 @@ String addProgram(const String& program) {
         return "Line " + String(lineNumber) + " is not understood. Nothing was run.";
       }
       if (command.type != NOTHING) {
+        // Written behind the end of the queue, where loop() does not look yet
+        if (pass == 1) queue[(queueEnd + count) % MAX_COMMANDS] = command;
         count++;
-        if (pass == 1) addCommand(command);
       }
       start = end + 1;
     }
-    if (count > queueSpace() && pass == 0) return "Too many commands at once. Nothing was run.";
+    if (count > queueSpace()) return "Too many commands at once. Nothing was run.";
+    if (pass == 1) queueEnd += count;  // loop() gets the whole program at once, so a failure drops all the rest of it
   }
   return "";
 }
@@ -706,8 +711,8 @@ void loop() {
     if ((int32_t)(until - queueStart) > 0) queueStart = until;
     problem = "";
     Serial.println("🛑 Stopped");
+    if (disableRequested.exchange(false)) enableMotors(false);
   }
-  if (disableRequested.exchange(false)) enableMotors(false);
   
   if (activity == MOVING) {
     if (!multiStepper.run()) activity = IDLE;

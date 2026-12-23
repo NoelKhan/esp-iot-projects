@@ -9,10 +9,12 @@ board, and the other environments in `platformio.ini` were not built.
 ## What it does
 
 - Waters for 5 seconds when the soil is drier than the chosen plant profile, at most once an hour
+  and 6 times in 24 hours
 - Waits an hour after every start before it waters by itself, so repeated power cuts cannot flood the pot
 - Switches auto watering off after 3 waterings that did not make the soil wetter, and says so on the page. That
   covers a sensor that fell out, an empty tank and a blocked pipe
-- Does not water by itself while the reading is far outside the calibrated range, for example with a broken wire
+- Does not water by itself while the reading is far outside the calibrated range
+- Works without Wi-Fi. The page is there once the connection is back
 - **Water Now** runs the pump once for 5 seconds. Switching auto off also stops a running pump
 - On an ESP32, auto on/off and the profile are kept after a restart. An ESP8266 starts with auto on and Custom
 
@@ -45,4 +47,6 @@ pio device monitor      # serial output at 115200 baud
   stop the pump.
 - There is no password. Anyone on the same network can run the pump, 5 seconds at a time.
 - Only waterings the board started itself count towards the 3. **Water Now** has no such limit.
-- The count of 3 starts again after a restart.
+- The counts of 3 and 6 start again after a restart.
+- A broken signal wire can give random readings that look normal. Then only the limits of 3 and 6 protect the pot.
+- The upper number of a plant profile only sets when the page shows WET. Every watering lasts 5 seconds.

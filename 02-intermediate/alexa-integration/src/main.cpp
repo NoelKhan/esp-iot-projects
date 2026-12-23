@@ -51,6 +51,10 @@ void setRelay(bool on) {
   digitalWrite(RELAY_PIN, relayLevel(on));
 }
 
+void updateLight() {
+  analogWrite(LED_PIN, lightState ? map(lightBrightness, 0, 100, 0, 255) : 0);
+}
+
 // ============ DEVICE CALLBACKS ============
 
 // Switch callback (ON/OFF commands)
@@ -68,12 +72,8 @@ bool onLightPowerState(const String &deviceId, bool &state) {
   
   lightState = state;
   
-  if (lightState) {
-    if (lightBrightness == 0) lightBrightness = 100;  // "Turn on" has to give light
-    analogWrite(LED_PIN, map(lightBrightness, 0, 100, 0, 255));
-  } else {
-    analogWrite(LED_PIN, 0);
-  }
+  if (lightState && lightBrightness == 0) lightBrightness = 100;  // "Turn on" has to give light
+  updateLight();
   
   return true;
 }
@@ -83,10 +83,8 @@ bool onLightBrightness(const String &deviceId, int &brightness) {
   Serial.printf("🔆 Light brightness set to %d%%\n", brightness);
   
   lightBrightness = constrain(brightness, 0, 100);
-  
-  if (lightState) {
-    analogWrite(LED_PIN, map(lightBrightness, 0, 100, 0, 255));
-  }
+  if (lightBrightness > 0) lightState = true;  // "Set the light to 50%" also switches it on
+  updateLight();
   
   return true;
 }
@@ -98,10 +96,9 @@ bool onAdjustBrightness(const String &deviceId, int &brightnessDelta) {
   
   Serial.printf("🔆 Light brightness adjusted to %d%%\n", lightBrightness);
   
-  if (lightState) {
-    analogWrite(LED_PIN, map(lightBrightness, 0, 100, 0, 255));
-  }
+  updateLight();
   
+  brightnessDelta = lightBrightness;  // Sinric Pro expects the new brightness here
   return true;
 }
 
@@ -146,6 +143,11 @@ void setupSinricPro() {
   myLight.onPowerState(onLightPowerState);
   myLight.onBrightness(onLightBrightness);
   myLight.onAdjustBrightness(onAdjustBrightness);
+  
+  // The sensor has to be known before begin(). A device first used later makes the library stop its connection
+  // for good, and "turn off" would no longer arrive.
+  SinricProTemperaturesensor &tempSensor = SinricPro[TEMP_SENSOR_ID];
+  (void)tempSensor;
   
   // Setup Sinric Pro
   SinricPro.onConnected([](){

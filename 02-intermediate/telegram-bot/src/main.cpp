@@ -192,6 +192,32 @@ void sendNotification(String message) {
   Serial.println("📤 Notification sent: " + message);
 }
 
+// ============ LONG MESSAGES ============
+// The library cannot read a very long message, and then never gets past it. Everything behind it would wait too,
+// even /relay_off. If the same message is still unread on 5 checks, it is skipped. Fewer could be a bad connection.
+// Returns true if a message is waiting.
+bool skipUnreadableMessage() {
+  static long waitingId = 0;
+  static int timesSeen = 0;
+  String answer = bot.sendGetToTelegram(
+      bot.buildCommand("getUpdates?offset=" + String(bot.last_message_received + 1) + "&limit=1"));
+  client.stop();  // The rest of a long answer must not end up in the next one
+  
+  int found = answer.indexOf("\"update_id\":");
+  if (found < 0) {
+    waitingId = 0;
+    return false;
+  }
+  long id = answer.substring(found + 12).toInt();
+  timesSeen = id == waitingId ? timesSeen + 1 : 1;
+  if (id > 0 && timesSeen >= 5) {
+    bot.last_message_received = id;
+    Serial.println("⚠️ Skipped a message that is too long to read");
+  }
+  waitingId = id;
+  return true;
+}
+
 // ============ SETUP ============
 void setup() {
   // Relay off first. The level is set before the pin becomes an output, so the relay does not click on.
@@ -248,7 +274,15 @@ void setup() {
 void loop() {
   // Check for new messages
   if (millis() - botLastTime > botDelay) {
+    static int emptyPolls = 0;
     int numNewMessages = bot.getUpdates(bot.last_message_received + 1);
+    
+    if (numNewMessages) {
+      emptyPolls = 0;
+    } else if (++emptyPolls >= 10) {
+      // While something is waiting, check again after the next poll
+      emptyPolls = skipUnreadableMessage() ? 9 : 0;
+    }
     
     while (numNewMessages) {
       handleNewMessages(numNewMessages);

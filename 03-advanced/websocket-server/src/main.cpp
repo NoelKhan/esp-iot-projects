@@ -86,13 +86,6 @@ const char index_html[] PROGMEM = R"rawliteral(
                      padding: 15px; background: #16213e; border-radius: 10px; margin-bottom: 10px; }
     .control-label { font-size: 1.1em; }
     
-    .toggle { width: 60px; height: 30px; background: #333; border-radius: 15px; 
-              position: relative; cursor: pointer; transition: 0.3s; }
-    .toggle.on { background: #667eea; }
-    .toggle::after { content: ''; position: absolute; width: 26px; height: 26px; 
-                     background: white; border-radius: 50%; top: 2px; left: 2px; transition: 0.3s; }
-    .toggle.on::after { left: 32px; }
-    
     .slider-container { flex: 1; margin: 0 20px; }
     .slider { width: 100%; height: 8px; border-radius: 4px; background: #333; 
               appearance: none; outline: none; cursor: pointer; }
@@ -145,11 +138,19 @@ const char index_html[] PROGMEM = R"rawliteral(
       <h2>🎮 Controls</h2>
       <div class="control-group">
         <span class="control-label">💡 LED</span>
-        <div id="ledToggle" class="toggle" onclick="toggle('led')"></div>
+        <span>
+          <strong id="led-state">-</strong>
+          <button class="btn btn-primary" onclick="setOutput('led', true)">ON</button>
+          <button class="btn btn-danger" onclick="setOutput('led', false)">OFF</button>
+        </span>
       </div>
       <div class="control-group">
         <span class="control-label">⚡ Relay</span>
-        <div id="relayToggle" class="toggle" onclick="toggle('relay')"></div>
+        <span>
+          <strong id="relay-state">-</strong>
+          <button class="btn btn-primary" onclick="setOutput('relay', true)">ON</button>
+          <button class="btn btn-danger" onclick="setOutput('relay', false)">OFF</button>
+        </span>
       </div>
       <div class="control-group">
         <span class="control-label">🔆 Brightness</span>
@@ -172,8 +173,6 @@ const char index_html[] PROGMEM = R"rawliteral(
   
   <script>
     var ws;
-    // What the board last said. A tap asks for the opposite of this, so tapping twice asks for the same thing twice.
-    var confirmed = {};
     
     function connect() {
       ws = new WebSocket('ws://' + window.location.hostname + '/ws');
@@ -186,7 +185,8 @@ const char index_html[] PROGMEM = R"rawliteral(
       ws.onclose = function() {
         document.getElementById('status').className = 'status disconnected';
         log('Disconnected', 'error');
-        confirmed = {};
+        showOutput('led');
+        showOutput('relay');
         setTimeout(connect, 3000);
       };
       
@@ -201,12 +201,10 @@ const char index_html[] PROGMEM = R"rawliteral(
         if (data.uptime !== undefined) document.getElementById('uptime').textContent = formatUptime(data.uptime);
         
         if (data.ledOn !== undefined) {
-          confirmed.led = data.ledOn;
-          document.getElementById('ledToggle').className = 'toggle' + (data.ledOn ? ' on' : '');
+          showOutput('led', data.ledOn);
         }
         if (data.relayOn !== undefined) {
-          confirmed.relay = data.relayOn;
-          document.getElementById('relayToggle').className = 'toggle' + (data.relayOn ? ' on' : '');
+          showOutput('relay', data.relayOn);
         }
         if (data.brightness !== undefined) {
           document.getElementById('brightness').value = data.brightness;
@@ -225,12 +223,13 @@ const char index_html[] PROGMEM = R"rawliteral(
       log('→ ' + msg, 'out');
     }
     
-    function toggle(device) {
-      if (confirmed[device] === undefined) {
-        log('Not connected, nothing sent', 'error');
-        return;
-      }
-      send({ action: 'set', device: device, on: !confirmed[device] });
+    // Shows what the board last said. "-" means not known, for example while disconnected.
+    function showOutput(device, on) {
+      document.getElementById(device + '-state').textContent = on === undefined ? '-' : on ? 'ON' : 'OFF';
+    }
+    
+    function setOutput(device, on) {
+      send({ action: 'set', device: device, on: on });
     }
     
     function setBrightness(val) {

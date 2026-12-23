@@ -11,7 +11,9 @@ run on a real board, and the other environments in `platformio.ini` were not bui
 - **STOP** ends any move or homing at once and drops everything that was waiting. The motors keep holding
 - **Motors OFF** also acts at once. After that the position is unknown, because the axes can be pushed or can sink
 - Moves to a position (`G90`) need a known position first: use Home All or Zero Position. Jogging always works
-- A move goes at most 300 mm from zero. Set `MAX_TRAVEL_MM` to the length of your longest axis
+- One jog or `G0` value can be at most 300 mm. Once the position is known, no move goes further than 300 mm from zero.
+  Set `MAX_TRAVEL_MM` to the length of your longest axis
+- After homing, zero is at the endstops and moves below zero are refused
 - Moves are refused while the motors are off. The page shows why something was refused
 
 ## G-code
@@ -50,6 +52,8 @@ pio device monitor      # serial output at 115200 baud
 
 ## Limits
 
+- The endstops are used only while homing. Before homing, or after Zero Position, a move can drive past a switch into
+  the end of the axis. Before the position is known, several jogs together can also go further than 300 mm.
 - The STOP button needs Wi-Fi. Fit a real switch in the motor supply that you can reach.
 - The board only counts steps. If an axis hits something or a motor skips, the shown position is wrong until you home.
 - If an endstop fails, homing pushes for up to `MAX_TRAVEL_MM` (about 48 seconds) before it gives up.

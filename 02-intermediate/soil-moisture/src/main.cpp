@@ -37,13 +37,15 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
 // Watering settings
 #define DRY_THRESHOLD 30          // % moisture to trigger watering
-#define WET_THRESHOLD 70          // % moisture to stop watering
+#define WET_THRESHOLD 70          // % moisture shown as WET on the page. It does not control the pump
 #define WATERING_DURATION 5000    // ms per watering cycle
 #define MIN_WATERING_INTERVAL 3600000  // 1 hour minimum between waterings
 
 // Auto watering switches itself off after this many waterings that did not make the soil wetter
 #define MAX_WATERINGS_WITHOUT_RISE 3
 #define MIN_RISE 5                // % moisture that counts as wetter
+#define RISE_READINGS 30          // The rise must last for this many readings in a row (1 minute)
+#define MAX_WATERINGS_PER_DAY 6   // Automatic waterings in 24 hours
 
 // ============ GLOBALS ============
 AsyncWebServer server(80);
@@ -79,11 +81,12 @@ const int NUM_PROFILES = sizeof(profiles) / sizeof(profiles[0]);
 std::atomic<int> currentProfile{5};  // Custom
 
 // Why auto watering is not watering, for the page
-enum Problem { PROBLEM_NONE, PROBLEM_SENSOR, PROBLEM_NOT_WETTER };
+enum Problem { PROBLEM_NONE, PROBLEM_SENSOR, PROBLEM_NOT_WETTER, PROBLEM_DAILY_LIMIT };
 std::atomic<int> problem{PROBLEM_NONE};
 const char* problemText() {
   if (problem == PROBLEM_SENSOR) return "Sensor reading is impossible: check the sensor and its wire. Auto watering waits.";
   if (problem == PROBLEM_NOT_WETTER) return "Auto was switched off: watering did not make the soil wetter. Check the water, pump and sensor.";
+  if (problem == PROBLEM_DAILY_LIMIT) return "Still dry after the most automatic waterings allowed in a day. Auto watering waits.";
   return "";
 }
 
@@ -174,9 +177,13 @@ void updatePump() {
 
 // ============ AUTO WATERING ============
 bool waitingForRise = false;     // An automatic watering ran and its effect has not been judged yet
-int moistureBefore = 0;          // Moisture when it started
-int wettestSince = 0;            // Highest moisture since then
+float averageMoisture = -1;      // Slow average over about a minute, so one odd reading does not count
+float moistureBefore = 0;        // The average when it started
+int wetterReadings = 0;          // Readings in a row that were clearly wetter than before
+bool gotWetter = false;
 int wateringsWithoutRise = 0;
+int wateringsToday = 0;
+unsigned long dayStart = 0;
 
 void forgetWaterings() {
   waitingForRise = false;
@@ -203,7 +210,19 @@ void checkAutoWatering() {
     return;
   }
   if (problem == PROBLEM_SENSOR) problem = PROBLEM_NONE;
-  if (waitingForRise && moisturePercent > wettestSince) wettestSince = moisturePercent;
+  
+  if (averageMoisture < 0) averageMoisture = moisturePercent;
+  averageMoisture += (moisturePercent - averageMoisture) / RISE_READINGS;
+  if (waitingForRise) {
+    wetterReadings = moisturePercent >= moistureBefore + MIN_RISE ? wetterReadings + 1 : 0;
+    if (wetterReadings >= RISE_READINGS) gotWetter = true;
+  }
+  
+  if (millis() - dayStart >= 24UL * 3600000UL) {
+    dayStart = millis();
+    wateringsToday = 0;
+    if (problem == PROBLEM_DAILY_LIMIT) problem = PROBLEM_NONE;
+  }
   
   if (!enabled) return;
   if (pumpRunning) return;
@@ -216,7 +235,7 @@ void checkAutoWatering() {
   // Did the last automatic watering help? A dry reading may also be a sensor that fell out or an empty tank
   if (waitingForRise) {
     waitingForRise = false;
-    wateringsWithoutRise = wettestSince - moistureBefore >= MIN_RISE ? 0 : wateringsWithoutRise + 1;
+    wateringsWithoutRise = gotWetter ? 0 : wateringsWithoutRise + 1;
     if (wateringsWithoutRise >= MAX_WATERINGS_WITHOUT_RISE) {
       Serial.println("⚠️ Watering does not make the soil wetter. Auto watering is now off");
       autoWateringEnabled = false;
@@ -229,10 +248,16 @@ void checkAutoWatering() {
   PlantProfile& profile = profiles[currentProfile];
   
   if (moisturePercent < profile.dryThreshold) {
+    if (wateringsToday >= MAX_WATERINGS_PER_DAY) {
+      problem = PROBLEM_DAILY_LIMIT;
+      return;
+    }
     Serial.println("🚨 Soil too dry! Starting watering...");
+    wateringsToday++;
     waitingForRise = true;
-    moistureBefore = moisturePercent;
-    wettestSince = moisturePercent;
+    moistureBefore = averageMoisture;
+    wetterReadings = 0;
+    gotWetter = false;
     startWatering();
   }
 }
@@ -361,11 +386,11 @@ const char index_html[] PROGMEM = R"rawliteral(
           const bar = document.getElementById('bar');
           bar.style.width = d.moisture + '%';
           
-          if (d.moisture < 30) {
+          if (d.moisture < d.dry) {
             bar.style.background = '#e74c3c';
             document.getElementById('status').className = 'dry';
             document.getElementById('status').textContent = 'DRY';
-          } else if (d.moisture > 70) {
+          } else if (d.moisture > d.wet) {
             bar.style.background = '#3498db';
             document.getElementById('status').className = 'wet';
             document.getElementById('status').textContent = 'WET';
@@ -417,11 +442,12 @@ void setup() {
   // Connect WiFi
   Serial.print("Connecting to WiFi");
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  while (WiFi.status() != WL_CONNECTED) {
+  // The plant needs water without Wi-Fi too, so go on after 30 seconds. loop() keeps trying.
+  for (int i = 0; i < 60 && WiFi.status() != WL_CONNECTED; i++) {
     delay(500);
     Serial.print(".");
   }
-  Serial.println("\n✅ Connected: " + WiFi.localIP().toString());
+  Serial.println(WiFi.status() == WL_CONNECTED ? "" : "\n⚠️ No Wi-Fi yet. Watering works without it");
   
   // Web routes
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
@@ -438,7 +464,10 @@ void setup() {
     doc["wateringCount"] = wateringCount;
     doc["totalTime"] = totalWateringTime;
     doc["lastWatering"] = wateringCount > 0 ? millis() - lastWateringTime : 0;
-    doc["profile"] = currentProfile.load();
+    int profile = currentProfile;
+    doc["profile"] = profile;
+    doc["dry"] = profiles[profile].dryThreshold;
+    doc["wet"] = profiles[profile].wetThreshold;
     
     String response;
     serializeJson(doc, response);
@@ -470,7 +499,6 @@ void setup() {
   
   server.begin();
   
-  Serial.println("\n📱 Dashboard: http://" + WiFi.localIP().toString());
   Serial.println("\n📋 Serial Commands:");
   Serial.println("   water    - Water plant now");
   Serial.println("   auto on  - Enable auto watering");
@@ -504,6 +532,24 @@ void runCommand(const String& cmd) {
   }
 }
 
+// ============ WIFI ============
+// Prints the address after each connection and tries again every minute without one
+void updateWiFi() {
+  static bool wasConnected = false;
+  static unsigned long lastTry = 0;
+  bool connected = WiFi.status() == WL_CONNECTED;
+  if (connected && !wasConnected) {
+    Serial.println("📱 Dashboard: http://" + WiFi.localIP().toString());
+  }
+  if (connected) {
+    lastTry = millis();
+  } else if (millis() - lastTry >= 60000) {
+    lastTry = millis();
+    WiFi.reconnect();
+  }
+  wasConnected = connected;
+}
+
 // ============ LOOP ============
 void loop() {
   static unsigned long lastRead = 0;
@@ -519,6 +565,7 @@ void loop() {
   lastAuto = nowAuto;
   
   saveSettings();
+  updateWiFi();
   
   // Read sensor every 2 seconds
   if (millis() - lastRead >= 2000) {

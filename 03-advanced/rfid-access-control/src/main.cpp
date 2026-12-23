@@ -150,7 +150,7 @@ int findCard(byte *uid, byte length) {
   return -1;
 }
 
-bool addCard(byte *uid, byte length, const char* name) {
+bool addCard(byte *uid, byte length) {
   if (length > sizeof(authorizedCards[0].uid)) {
     Serial.println("❌ This card's number is too long to store");
     return false;
@@ -173,14 +173,14 @@ bool addCard(byte *uid, byte length, const char* name) {
   // Add card
   memcpy(authorizedCards[slot].uid, uid, length);
   authorizedCards[slot].uidLength = length;
-  strncpy(authorizedCards[slot].name, name, 15);
-  authorizedCards[slot].name[15] = '\0';
+  // Named after its place, so no two cards share a name
+  snprintf(authorizedCards[slot].name, sizeof(authorizedCards[slot].name), "Card%d", slot + 1);
   authorizedCards[slot].active = true;
   
   if (slot == cardCount) cardCount++;
   saveCardsToEEPROM();
   
-  Serial.printf("✅ Card added: %s (%s)\n", name, uidToString(uid, length).c_str());
+  Serial.printf("✅ Card added: %s (%s)\n", authorizedCards[slot].name, uidToString(uid, length).c_str());
   return true;
 }
 
@@ -365,9 +365,7 @@ void loop() {
       beep(500, 1);
     } else {
       // New card - add it
-      char name[16];
-      snprintf(name, sizeof(name), "Card%d", cardCount + 1);
-      if (addCard(uid, uidLength, name)) {
+      if (addCard(uid, uidLength)) {
         beep(100, 2);
       } else {
         // Not stored: one very long beep and the red light

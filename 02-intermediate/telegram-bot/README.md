@@ -40,6 +40,8 @@ Libraries, installed by PlatformIO: `witnessmenow/UniversalTelegramBot@^1.3.0`.
 
 - The relay stays on if the board loses Wi-Fi or Telegram, until `/relay_off` gets through or the board restarts.
   Don't connect a heater, a pump or anything else that is dangerous when left on.
+- Messages too long for the library (about 1,000 characters, or fewer with emoji) are skipped. Commands behind one can
+  arrive about 15 seconds late.
 - `/relay_on` is refused until the board has the time from the internet (NTP, UDP port 123).
 - `/temp` is the chip's own temperature sensor, not the room's.
 - The token sits in the firmware in plain text.

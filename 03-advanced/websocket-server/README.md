@@ -8,7 +8,8 @@ computer with a simulated board and browser. It has not been run on a real board
 
 ## What it does
 
-- LED on/off with PWM brightness, relay on/off
+- ON and OFF buttons for the LED (with PWM brightness) and the relay. The page shows what the board confirmed, or `-`
+  while disconnected
 - Ping button: the reply appears in the page log. No round-trip time is calculated
 - LED, relay, brightness, temperature and humidity as JSON at `/api/state`
 

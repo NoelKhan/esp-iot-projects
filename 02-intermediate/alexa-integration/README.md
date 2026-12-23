@@ -9,7 +9,8 @@ a real board or with Alexa, and the other environments in `platformio.ini` were 
 ## What it does
 
 - "Alexa, turn on/off the switch" switches the relay
-- "Alexa, turn on/off the light" and "set the light to 50%" control the LED. A light that was at 0% comes on at 100%
+- "Alexa, turn on/off the light" and "set the light to 50%" control the LED. Setting a brightness
+  also switches the light on. A light that was at 0% comes on at 100%
 - Reports the chip's own temperature once a minute, with a made-up humidity of 50%
 
 ## Parts and wiring

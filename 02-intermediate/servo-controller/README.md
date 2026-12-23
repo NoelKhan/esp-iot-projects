@@ -41,5 +41,6 @@ pio device monitor      # serial output at 115200 baud
 ## Limits
 
 - All servos jump to 90 degrees when the board starts, at full speed. Keep fingers and linkages clear.
+- Nothing works until the board has joined Wi-Fi, serial commands included.
 - There is no password. Anyone on the same network can move the servos.
 - The board does not know where a servo really is, or whether it is blocked.

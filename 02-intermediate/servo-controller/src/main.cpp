@@ -147,6 +147,9 @@ void waveSequence() {
 
 void sweepAll() {
   Serial.println("🔄 Sweep all");
+  for (int i = 0; i < NUM_SERVOS; i++) {
+    if (!smoothMove(i, 0, 500)) return;
+  }
   for (int pos = 0; pos <= 180; pos += 5) {
     for (int i = 0; i < NUM_SERVOS; i++) moveNow(i, pos);
     delay(30);

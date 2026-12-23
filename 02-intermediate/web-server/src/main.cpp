@@ -73,19 +73,20 @@ const char index_html[] PROGMEM = R"rawliteral(
   <div id="wsStatus" class="ws-disconnected">Disconnected</div>
   <div class="container">
     <h1>🔌 ESP Control Panel</h1>
+    <p id="message" style="text-align:center;color:#ff4444"></p>
     
     <div class="card">
       <h2>💡 LED Control</h2>
       <button class="btn btn-on" onclick="sendCommand('led', 'on')">ON</button>
       <button class="btn btn-off" onclick="sendCommand('led', 'off')">OFF</button>
-      <div class="status online">Status: <span id="ledStatus">OFF</span></div>
+      <div class="status online">Status: <span id="ledStatus">-</span></div>
     </div>
     
     <div class="card">
       <h2>⚡ Relay Control</h2>
       <button class="btn btn-on" onclick="sendCommand('relay', 'on')">ON</button>
       <button class="btn btn-off" onclick="sendCommand('relay', 'off')">OFF</button>
-      <div class="status online">Status: <span id="relayStatus">OFF</span></div>
+      <div class="status online">Status: <span id="relayStatus">-</span></div>
     </div>
     
     <div class="card">
@@ -105,11 +106,15 @@ const char index_html[] PROGMEM = R"rawliteral(
       ws.onopen = () => {
         document.getElementById('wsStatus').className = 'ws-connected';
         document.getElementById('wsStatus').innerText = 'Connected';
+        document.getElementById('message').innerText = '';
       };
       
       ws.onclose = () => {
         document.getElementById('wsStatus').className = 'ws-disconnected';
         document.getElementById('wsStatus').innerText = 'Disconnected';
+        // The state is not known now
+        document.getElementById('ledStatus').innerText = '-';
+        document.getElementById('relayStatus').innerText = '-';
         setTimeout(connectWebSocket, 3000);
       };
       
@@ -136,6 +141,8 @@ const char index_html[] PROGMEM = R"rawliteral(
     function sendCommand(device, action) {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ device: device, action: action }));
+      } else {
+        document.getElementById('message').innerText = 'Not connected: "' + device + ' ' + action + '" was not sent';
       }
     }
     
@@ -146,6 +153,8 @@ const char index_html[] PROGMEM = R"rawliteral(
 )rawliteral";
 
 // ============ WEBSOCKET HANDLER ============
+void broadcastStatus();
+
 void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
   AwsFrameInfo *info = (AwsFrameInfo*)arg;
   if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT) {
@@ -179,6 +188,7 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventTyp
   switch (type) {
     case WS_EVT_CONNECT:
       Serial.printf("WebSocket client #%u connected\n", client->id());
+      broadcastStatus();
       break;
     case WS_EVT_DISCONNECT:
       Serial.printf("WebSocket client #%u disconnected\n", client->id());

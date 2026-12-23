@@ -89,12 +89,6 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; }
     .control-card { background: rgba(255,255,255,0.05); border-radius: 16px; padding: 20px; display: flex; align-items: center; justify-content: space-between; }
     .control-label { font-size: 16px; }
-    .switch { position: relative; width: 60px; height: 34px; }
-    .switch input { opacity: 0; width: 0; height: 0; }
-    .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #444; border-radius: 34px; transition: 0.4s; }
-    .slider:before { position: absolute; content: ""; height: 26px; width: 26px; left: 4px; bottom: 4px; background-color: white; border-radius: 50%; transition: 0.4s; }
-    input:checked + .slider { background-color: #2ed573; }
-    input:checked + .slider:before { transform: translateX(26px); }
     .log-card { max-height: 200px; overflow-y: auto; }
     .log-entry { font-family: monospace; font-size: 12px; padding: 4px 8px; border-bottom: 1px solid rgba(255,255,255,0.1); }
     .log-entry.info { color: #4d96ff; }
@@ -172,18 +166,20 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     <div class="controls">
       <div class="control-card">
         <span class="control-label">💡 LED</span>
-        <label class="switch">
-          <input type="checkbox" id="led-switch" onchange="toggleLED()">
-          <span class="slider"></span>
-        </label>
+        <span>
+          <strong id="led-state">-</strong>
+          <button class="btn btn-primary" onclick="setOutput('led', true)">ON</button>
+          <button class="btn btn-danger" onclick="setOutput('led', false)">OFF</button>
+        </span>
       </div>
       
       <div class="control-card">
         <span class="control-label">⚡ Relay</span>
-        <label class="switch">
-          <input type="checkbox" id="relay-switch" onchange="toggleRelay()">
-          <span class="slider"></span>
-        </label>
+        <span>
+          <strong id="relay-state">-</strong>
+          <button class="btn btn-primary" onclick="setOutput('relay', true)">ON</button>
+          <button class="btn btn-danger" onclick="setOutput('relay', false)">OFF</button>
+        </span>
       </div>
     </div>
     
@@ -201,8 +197,6 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
   <script>
     let ws;
     let chart;
-    // What the board last said. The switches show this, never what was only asked for.
-    const confirmed = { led: false, relay: false };
     let dataPoints = { temp: [], light: [], humidity: [], labels: [] };
     const maxDataPoints = 50;
     let prevTemp = null, prevLight = null, prevHumidity = null;
@@ -246,7 +240,8 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       ws.onclose = () => {
         document.getElementById('status-dot').classList.remove('connected');
         document.getElementById('connection-status').textContent = 'Disconnected';
-        enableSwitches(false);
+        showOutput('led');
+        showOutput('relay');
         addLog('Connection lost. Reconnecting...', 'warning');
         setTimeout(connect, 2000);
       };
@@ -268,14 +263,13 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     
     function handleMessage(data) {
       if (data.type === 'sensor') {
+        showOutput('led', data.led);
+        showOutput('relay', data.relay);
         updateSensorDisplay(data);
         updateChart(data);
       } else if (data.type === 'status') {
-        confirmed.led = data.led;
-        confirmed.relay = data.relay;
-        document.getElementById('led-switch').checked = data.led;
-        document.getElementById('relay-switch').checked = data.relay;
-        enableSwitches(true);
+        showOutput('led', data.led);
+        showOutput('relay', data.relay);
         document.getElementById('client-count').textContent = data.clients;
         addLog(`Status update: LED=${data.led}, Relay=${data.relay}`, 'info');
       } else if (data.type === 'ack') {
@@ -343,24 +337,13 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       return false;
     }
     
-    function enableSwitches(on) {
-      document.getElementById('led-switch').disabled = !on;
-      document.getElementById('relay-switch').disabled = !on;
+    // Shows what the board last said. "-" means not known, for example while disconnected.
+    function showOutput(device, on) {
+      document.getElementById(`${device}-state`).textContent = on === undefined ? '-' : on ? 'ON' : 'OFF';
     }
     
-    function requestSwitch(device, name) {
-      const box = document.getElementById(`${device}-switch`);
-      const wanted = box.checked;
-      box.checked = confirmed[device];  // Moves when the board confirms
-      if (sendCommand(device, wanted)) addLog(`Asked for ${name} ${wanted ? 'ON' : 'OFF'}`, 'info');
-    }
-    
-    function toggleLED() {
-      requestSwitch('led', 'LED');
-    }
-    
-    function toggleRelay() {
-      requestSwitch('relay', 'relay');
+    function setOutput(device, on) {
+      if (sendCommand(device, on)) addLog(`Asked for ${device} ${on ? 'on' : 'off'}`, 'info');
     }
     
     function requestStatus() {
@@ -385,7 +368,6 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       }
     }
     
-    enableSwitches(false);
     initChart();
     connect();
   </script>
@@ -519,6 +501,8 @@ void broadcastSensorData() {
   doc["humidity"] = humidity;
   doc["uptime"] = millis() / 1000;
   doc["heap"] = ESP.getFreeHeap();
+  doc["led"] = ledState;  // Here too, so a page that missed a status message corrects itself
+  doc["relay"] = relayState;
   
   String json;
   serializeJson(doc, json);

@@ -9,8 +9,8 @@ computer with a simulated board and browser. It has not been run on a real board
 ## What it does
 
 - Live charts, client count, uptime and free heap
-- LED and relay switches, and a restart button. The switches show what the board confirmed and are off limits while
-  disconnected
+- ON and OFF buttons for the LED and the relay, and a restart button. The page shows what the board confirmed, or `-`
+  while disconnected
 - The same data at `/api/status`
 
 ## Parts and wiring
