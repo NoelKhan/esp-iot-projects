@@ -29,7 +29,7 @@ a simulator, and the other environments in `platformio.ini` were not built.
 ```bash
 pio run                 # compile for esp32
 pio run -t upload       # flash
-pio device monitor      # serial output at 115200 baud
+pio device monitor --echo   # 115200 baud, shows what you type
 ```
 
 Libraries, installed by PlatformIO: `4-20ma/ModbusMaster@^2.0.1`.
@@ -37,7 +37,7 @@ Libraries, installed by PlatformIO: `4-20ma/ModbusMaster@^2.0.1`.
 ## Limits
 
 - The command checks below compile and passed a test with simulated parts, but have not been tried on real hardware. Check them yourself before relying on them.
-- Every command except `sdm` needs exactly two decimal numbers in range. Anything else, such as `wh 5` or `wh 0x10 5`, is refused and nothing is sent. Backspace is not handled, so press Enter and type the line again. A valid command is sent at once, so try writes first on a device where a wrong value does no harm.
+- Every command except `sdm` needs exactly two decimal numbers in range. Anything else, such as `wh 5` or `wh 0x10 5`, is refused and nothing is sent. Backspace is not handled, and Enter sends whatever valid command is on the line. To cancel a line, type `x` and then Enter. A valid command is sent at once, so try writes first on a device where a wrong value does no harm.
 - One slave at a time, with the address fixed at compile time.
 - A read is limited to 64 registers or 1024 coils, the ModbusMaster buffer size.
 - Energy meters are wired to mains voltage. Have a qualified person do that part.

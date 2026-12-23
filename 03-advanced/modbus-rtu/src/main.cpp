@@ -256,20 +256,20 @@ void setup() {
 // waiting for Enter, so a pause while typing cannot send half a number.
 bool readLine(String& line) {
   static String buffer;
-  static bool tooLong = false;
+  static bool bad = false;  // too long, or holds a zero byte that would cut a number short
   
   while (Serial.available()) {
     char c = Serial.read();
     if (c != '\n' && c != '\r') {
-      if (buffer.length() < MAX_LINE) buffer += c;
-      else tooLong = true;
+      if (c != '\0' && buffer.length() < MAX_LINE) buffer += c;
+      else bad = true;
       continue;
     }
     line = buffer;
-    bool usable = !tooLong;
+    bool usable = !bad;
     buffer = "";
-    tooLong = false;
-    if (!usable) Serial.println("❌ Not sent. Line too long");
+    bad = false;
+    if (!usable) Serial.println("❌ Not sent. Line too long or garbled");
     else if (line.length() > 0) return true;
   }
   return false;
