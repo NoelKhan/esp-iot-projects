@@ -5,6 +5,7 @@
  */
 
 #include <Arduino.h>
+#include <atomic>
 
 #ifdef ESP32
   #include <WiFi.h>
@@ -43,6 +44,31 @@ int servoTargets[NUM_SERVOS] = {90, 90, 90, 90};
 
 AsyncWebServer server(80);
 
+// The web server runs in its own task. It only leaves requests here, and loop() moves the servos.
+#define NO_REQUEST -1
+std::atomic<int> requestedPosition[NUM_SERVOS];
+enum Preset { PRESET_NONE, PRESET_CENTER, PRESET_WAVE, PRESET_SWEEP };
+std::atomic<int> requestedPreset{PRESET_NONE};
+
+// Reads a whole number from 0 to max. Returns false for anything else, so a missing number never counts as 0.
+bool parseNumber(const String& text, int max, int& number) {
+  if (text.length() < 1 || text.length() > 3) return false;
+  for (unsigned int i = 0; i < text.length(); i++) {
+    if (text.charAt(i) < '0' || text.charAt(i) > '9') return false;
+  }
+  number = text.toInt();
+  return number <= max;
+}
+
+// True when a new web command is waiting. A running preset then stops where it is.
+bool webCommandWaiting() {
+  if (requestedPreset != PRESET_NONE) return true;
+  for (int i = 0; i < NUM_SERVOS; i++) {
+    if (requestedPosition[i] != NO_REQUEST) return true;
+  }
+  return false;
+}
+
 // ============ EASING FUNCTIONS ============
 float easeInOut(float t) {
   return t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
@@ -65,8 +91,16 @@ void setAllServos(int position) {
   }
 }
 
-void smoothMove(int index, int target, int duration = 500) {
-  if (index < 0 || index >= NUM_SERVOS) return;
+// Moves a servo now. The target moves along, so updateServos() does not pull it back afterwards.
+void moveNow(int index, int position) {
+  servos[index].write(position);
+  servoPositions[index] = position;
+  servoTargets[index] = position;
+}
+
+// Returns false if a new web command interrupted the move.
+bool smoothMove(int index, int target, int duration = 500) {
+  if (index < 0 || index >= NUM_SERVOS) return true;
   
   int start = servoPositions[index];
   int distance = target - start;
@@ -76,12 +110,13 @@ void smoothMove(int index, int target, int duration = 500) {
     float t = (float)(millis() - startTime) / duration;
     float eased = easeInOut(t);
     int pos = start + (distance * eased);
-    servos[index].write(pos);
+    moveNow(index, pos);
     delay(10);
+    if (webCommandWaiting()) return false;
   }
   
-  servos[index].write(target);
-  servoPositions[index] = target;
+  moveNow(index, target);
+  return true;
 }
 
 void updateServos() {
@@ -101,10 +136,10 @@ void waveSequence() {
   Serial.println("👋 Wave sequence");
   for (int cycle = 0; cycle < 3; cycle++) {
     for (int i = 0; i < NUM_SERVOS; i++) {
-      smoothMove(i, 45, 200);
+      if (!smoothMove(i, 45, 200)) return;
     }
     for (int i = 0; i < NUM_SERVOS; i++) {
-      smoothMove(i, 135, 200);
+      if (!smoothMove(i, 135, 200)) return;
     }
   }
   setAllServos(90);
@@ -112,27 +147,39 @@ void waveSequence() {
 
 void sweepAll() {
   Serial.println("🔄 Sweep all");
+  for (int i = 0; i < NUM_SERVOS; i++) {
+    if (!smoothMove(i, 0, 500)) return;
+  }
   for (int pos = 0; pos <= 180; pos += 5) {
-    for (int i = 0; i < NUM_SERVOS; i++) {
-      servos[i].write(pos);
-      servoPositions[i] = pos;
-    }
+    for (int i = 0; i < NUM_SERVOS; i++) moveNow(i, pos);
     delay(30);
+    if (webCommandWaiting()) return;
   }
   for (int pos = 180; pos >= 0; pos -= 5) {
-    for (int i = 0; i < NUM_SERVOS; i++) {
-      servos[i].write(pos);
-      servoPositions[i] = pos;
-    }
+    for (int i = 0; i < NUM_SERVOS; i++) moveNow(i, pos);
     delay(30);
+    if (webCommandWaiting()) return;
   }
 }
 
 void centerAll() {
   Serial.println("⚖️ Center all");
   for (int i = 0; i < NUM_SERVOS; i++) {
-    smoothMove(i, 90, 500);
+    if (!smoothMove(i, 90, 500)) return;
   }
+}
+
+void runWebRequests() {
+  for (int i = 0; i < NUM_SERVOS; i++) {
+    int position = requestedPosition[i].exchange(NO_REQUEST);
+    if (position == NO_REQUEST) continue;
+    setServoPosition(i, position);
+    Serial.printf("🎮 Servo %d → %d°\n", i + 1, position);
+  }
+  int preset = requestedPreset.exchange(PRESET_NONE);
+  if (preset == PRESET_CENTER) centerAll();
+  else if (preset == PRESET_WAVE) waveSequence();
+  else if (preset == PRESET_SWEEP) sweepAll();
 }
 
 // ============ WEB INTERFACE ============
@@ -237,9 +284,9 @@ const char index_html[] PROGMEM = R"rawliteral(
     }
     
     function preset(name) {
-      fetch('/api/preset?name=' + name);
-      if (name === 'center') setAll(90);
-      if (name === 'random') {
+      if (name !== 'random') {
+        fetch('/api/preset?name=' + name);
+      } else {
         for (let i = 0; i < NUM_SERVOS; i++) {
           setServo(i, Math.floor(Math.random() * 180));
         }
@@ -266,6 +313,8 @@ const char index_html[] PROGMEM = R"rawliteral(
 
 // ============ SETUP ============
 void setup() {
+  for (int i = 0; i < NUM_SERVOS; i++) requestedPosition[i] = NO_REQUEST;
+  
   Serial.begin(115200);
   delay(1000);
   
@@ -301,21 +350,25 @@ void setup() {
   });
   
   server.on("/api/servo", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("index") && request->hasParam("pos")) {
-      int index = request->getParam("index")->value().toInt();
-      int pos = request->getParam("pos")->value().toInt();
-      setServoPosition(index, pos);
-      Serial.printf("🎮 Servo %d → %d°\n", index + 1, pos);
+    int index, pos;
+    if (!request->hasParam("index") || !request->hasParam("pos") ||
+        !parseNumber(request->getParam("index")->value(), NUM_SERVOS - 1, index) ||
+        !parseNumber(request->getParam("pos")->value(), SERVO_MAX, pos)) {
+      request->send(400, "text/plain", "index must be 0 to 3 and pos 0 to 180");
+      return;
     }
+    requestedPosition[index] = pos;
     request->send(200, "text/plain", "OK");
   });
   
   server.on("/api/preset", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("name")) {
-      String name = request->getParam("name")->value();
-      if (name == "center") centerAll();
-      else if (name == "wave") waveSequence();
-      else if (name == "sweep") sweepAll();
+    String name = request->hasParam("name") ? request->getParam("name")->value() : String("");
+    if (name == "center") requestedPreset = PRESET_CENTER;
+    else if (name == "wave") requestedPreset = PRESET_WAVE;
+    else if (name == "sweep") requestedPreset = PRESET_SWEEP;
+    else {
+      request->send(400, "text/plain", "unknown preset");
+      return;
     }
     request->send(200, "text/plain", "OK");
   });
@@ -341,8 +394,33 @@ void setup() {
   Serial.println("   sweep    - Sweep all\n");
 }
 
+// ============ SERIAL COMMANDS ============
+void runCommand(const String& cmd) {
+  int servo, pos;
+  int colon = cmd.indexOf(':');
+  
+  if (cmd == "center") centerAll();
+  else if (cmd == "wave") waveSequence();
+  else if (cmd == "sweep") sweepAll();
+  else if (colon > 0 && parseNumber(cmd.substring(colon + 1), SERVO_MAX, pos)) {
+    if (cmd.startsWith("all:")) {
+      setAllServos(pos);
+      Serial.printf("All servos → %d°\n", pos);
+    } else if (cmd.startsWith("s") && parseNumber(cmd.substring(1, colon), NUM_SERVOS, servo) && servo >= 1) {
+      setServoPosition(servo - 1, pos);
+      Serial.printf("Servo %d → %d°\n", servo, pos);
+    } else {
+      Serial.println("❌ Unknown servo, nothing moved");
+    }
+  } else {
+    Serial.println("❌ Not understood, nothing moved. Angles are whole numbers from 0 to 180");
+  }
+}
+
 // ============ LOOP ============
 void loop() {
+  runWebRequests();
+  
   // Smooth servo updates
   static unsigned long lastUpdate = 0;
   if (millis() - lastUpdate >= 20) {
@@ -350,25 +428,18 @@ void loop() {
     updateServos();
   }
   
-  // Serial commands
-  if (Serial.available()) {
-    String cmd = Serial.readStringUntil('\n');
+  // Serial commands: collect a whole line, however long the typing takes
+  static String line;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c != '\n' && c != '\r') {
+      if (line.length() < 32) line += c;  // No command is this long, so a cut-off line is refused
+      continue;
+    }
+    String cmd = line;
+    line = "";
     cmd.trim();
     cmd.toLowerCase();
-    
-    if (cmd.startsWith("s") && cmd.indexOf(':') > 0) {
-      int servo = cmd.substring(1, cmd.indexOf(':')).toInt() - 1;
-      int pos = cmd.substring(cmd.indexOf(':') + 1).toInt();
-      setServoPosition(servo, pos);
-      Serial.printf("Servo %d → %d°\n", servo + 1, pos);
-    }
-    else if (cmd.startsWith("all:")) {
-      int pos = cmd.substring(4).toInt();
-      setAllServos(pos);
-      Serial.printf("All servos → %d°\n", pos);
-    }
-    else if (cmd == "center") centerAll();
-    else if (cmd == "wave") waveSequence();
-    else if (cmd == "sweep") sweepAll();
+    if (cmd.length() > 0) runCommand(cmd);
   }
 }

@@ -19,6 +19,9 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 #define LED_PIN 2
 #define RELAY_PIN 25
 
+// Many relay modules switch on when the pin is LOW. Set this to true for such a module.
+#define RELAY_ACTIVE_LOW false
+
 // Update intervals
 #define SENSOR_INTERVAL 1000
 #define BROADCAST_INTERVAL 100
@@ -39,6 +42,16 @@ bool relayState = false;
 
 // Client tracking
 int clientCount = 0;
+
+// ============ RELAY ============
+int relayLevel(bool on) {
+  return on != RELAY_ACTIVE_LOW ? HIGH : LOW;
+}
+
+void setRelay(bool on) {
+  relayState = on;
+  digitalWrite(RELAY_PIN, relayLevel(on));
+}
 
 // ============ HTML/CSS/JS DASHBOARD ============
 const char INDEX_HTML[] PROGMEM = R"rawliteral(
@@ -76,12 +89,6 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; }
     .control-card { background: rgba(255,255,255,0.05); border-radius: 16px; padding: 20px; display: flex; align-items: center; justify-content: space-between; }
     .control-label { font-size: 16px; }
-    .switch { position: relative; width: 60px; height: 34px; }
-    .switch input { opacity: 0; width: 0; height: 0; }
-    .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #444; border-radius: 34px; transition: 0.4s; }
-    .slider:before { position: absolute; content: ""; height: 26px; width: 26px; left: 4px; bottom: 4px; background-color: white; border-radius: 50%; transition: 0.4s; }
-    input:checked + .slider { background-color: #2ed573; }
-    input:checked + .slider:before { transform: translateX(26px); }
     .log-card { max-height: 200px; overflow-y: auto; }
     .log-entry { font-family: monospace; font-size: 12px; padding: 4px 8px; border-bottom: 1px solid rgba(255,255,255,0.1); }
     .log-entry.info { color: #4d96ff; }
@@ -159,18 +166,20 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     <div class="controls">
       <div class="control-card">
         <span class="control-label">💡 LED</span>
-        <label class="switch">
-          <input type="checkbox" id="led-switch" onchange="toggleLED()">
-          <span class="slider"></span>
-        </label>
+        <span>
+          <strong id="led-state">-</strong>
+          <button class="btn btn-primary" onclick="setOutput('led', true)">ON</button>
+          <button class="btn btn-danger" onclick="setOutput('led', false)">OFF</button>
+        </span>
       </div>
       
       <div class="control-card">
         <span class="control-label">⚡ Relay</span>
-        <label class="switch">
-          <input type="checkbox" id="relay-switch" onchange="toggleRelay()">
-          <span class="slider"></span>
-        </label>
+        <span>
+          <strong id="relay-state">-</strong>
+          <button class="btn btn-primary" onclick="setOutput('relay', true)">ON</button>
+          <button class="btn btn-danger" onclick="setOutput('relay', false)">OFF</button>
+        </span>
       </div>
     </div>
     
@@ -231,6 +240,8 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       ws.onclose = () => {
         document.getElementById('status-dot').classList.remove('connected');
         document.getElementById('connection-status').textContent = 'Disconnected';
+        showOutput('led');
+        showOutput('relay');
         addLog('Connection lost. Reconnecting...', 'warning');
         setTimeout(connect, 2000);
       };
@@ -252,15 +263,19 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     
     function handleMessage(data) {
       if (data.type === 'sensor') {
+        showOutput('led', data.led);
+        showOutput('relay', data.relay);
         updateSensorDisplay(data);
         updateChart(data);
       } else if (data.type === 'status') {
-        document.getElementById('led-switch').checked = data.led;
-        document.getElementById('relay-switch').checked = data.relay;
+        showOutput('led', data.led);
+        showOutput('relay', data.relay);
         document.getElementById('client-count').textContent = data.clients;
         addLog(`Status update: LED=${data.led}, Relay=${data.relay}`, 'info');
       } else if (data.type === 'ack') {
         addLog(`Command acknowledged: ${data.command}`, 'success');
+      } else if (data.type === 'error') {
+        addLog(`Refused by the board: ${data.message}`, 'error');
       }
     }
     
@@ -316,19 +331,19 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     function sendCommand(cmd, value) {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ command: cmd, value: value }));
+        return true;
       }
+      addLog(`Not connected: "${cmd}" was not sent`, 'error');
+      return false;
     }
     
-    function toggleLED() {
-      const state = document.getElementById('led-switch').checked;
-      sendCommand('led', state);
-      addLog(`LED ${state ? 'ON' : 'OFF'}`, 'info');
+    // Shows what the board last said. "-" means not known, for example while disconnected.
+    function showOutput(device, on) {
+      document.getElementById(`${device}-state`).textContent = on === undefined ? '-' : on ? 'ON' : 'OFF';
     }
     
-    function toggleRelay() {
-      const state = document.getElementById('relay-switch').checked;
-      sendCommand('relay', state);
-      addLog(`Relay ${state ? 'ON' : 'OFF'}`, 'info');
+    function setOutput(device, on) {
+      if (sendCommand(device, on)) addLog(`Asked for ${device} ${on ? 'on' : 'off'}`, 'info');
     }
     
     function requestStatus() {
@@ -337,8 +352,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     
     function sendReset() {
       if (confirm('Are you sure you want to reset the ESP32?')) {
-        sendCommand('reset', true);
-        addLog('Reset command sent', 'warning');
+        if (sendCommand('reset', true)) addLog('Reset command sent', 'warning');
       }
     }
     
@@ -366,6 +380,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType type, void *arg, uint8_t *data, size_t len);
 void handleCommand(AsyncWebSocketClient *client, char* payload);
 void sendAck(AsyncWebSocketClient *client, const char* command);
+void sendError(AsyncWebSocketClient *client, const char* message);
 void broadcastStatus();
 void broadcastSensorData();
 void readSensors();
@@ -411,6 +426,17 @@ void handleCommand(AsyncWebSocketClient *client, char* payload) {
   }
   
   const char* command = doc["command"];
+  if (command == nullptr) {
+    sendError(client, "no command");
+    return;
+  }
+  
+  // Only a real true or false may switch an output. The text "off" would count as true.
+  bool isSwitch = strcmp(command, "led") == 0 || strcmp(command, "relay") == 0;
+  if (isSwitch && !doc["value"].is<bool>()) {
+    sendError(client, "value must be true or false");
+    return;
+  }
   
   if (strcmp(command, "led") == 0) {
     ledState = doc["value"].as<bool>();
@@ -420,8 +446,7 @@ void handleCommand(AsyncWebSocketClient *client, char* payload) {
     broadcastStatus();
     
   } else if (strcmp(command, "relay") == 0) {
-    relayState = doc["value"].as<bool>();
-    digitalWrite(RELAY_PIN, relayState);
+    setRelay(doc["value"].as<bool>());
     Serial.printf("⚡ Relay: %s\n", relayState ? "ON" : "OFF");
     sendAck(client, "relay");
     broadcastStatus();
@@ -440,6 +465,16 @@ void sendAck(AsyncWebSocketClient *client, const char* command) {
   StaticJsonDocument<128> doc;
   doc["type"] = "ack";
   doc["command"] = command;
+  
+  String json;
+  serializeJson(doc, json);
+  client->text(json);
+}
+
+void sendError(AsyncWebSocketClient *client, const char* message) {
+  StaticJsonDocument<128> doc;
+  doc["type"] = "error";
+  doc["message"] = message;
   
   String json;
   serializeJson(doc, json);
@@ -466,6 +501,8 @@ void broadcastSensorData() {
   doc["humidity"] = humidity;
   doc["uptime"] = millis() / 1000;
   doc["heap"] = ESP.getFreeHeap();
+  doc["led"] = ledState;  // Here too, so a page that missed a status message corrects itself
+  doc["relay"] = relayState;
   
   String json;
   serializeJson(doc, json);
@@ -491,6 +528,11 @@ void readSensors() {
 
 // ============ SETUP ============
 void setup() {
+  // Relay off first. The level is set before the pin becomes an output, so the relay does not click on.
+  digitalWrite(RELAY_PIN, relayLevel(false));
+  pinMode(RELAY_PIN, OUTPUT);
+  setRelay(false);
+  
   Serial.begin(115200);
   delay(1000);
   
@@ -499,12 +541,10 @@ void setup() {
   
   // Initialize pins
   pinMode(LED_PIN, OUTPUT);
-  pinMode(RELAY_PIN, OUTPUT);
   pinMode(TEMP_SENSOR_PIN, INPUT);
   pinMode(LIGHT_SENSOR_PIN, INPUT);
   
   digitalWrite(LED_PIN, LOW);
-  digitalWrite(RELAY_PIN, LOW);
   
   // Connect WiFi
   Serial.printf("📶 Connecting to %s", WIFI_SSID);

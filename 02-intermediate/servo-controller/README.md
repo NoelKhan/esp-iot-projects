@@ -1,103 +1,46 @@
-# 🔧 Servo Controller
+# Servo controller
 
-Servo Motor Controller
+Moves up to four hobby servos from a web page or the serial monitor, smoothly and one step at a time.
 
-## 📋 Overview
+**Status: compiles, not tested on hardware.** The `esp32` environment (`esp32dev`) compiled and linked on
+2026-12-24. The commands were checked on a computer with simulated servos. It has not been run on a real board, and
+the other environments in `platformio.ini` were not built.
 
-**Category**: 02 Intermediate
+## What it does
 
-### Features
+- A slider for each servo, one for all of them, and the presets center, wave, sweep and random
+- A new command from the page interrupts a running preset. A serial command waits until it has finished
+- Angles must be whole numbers from 0 to 180. Anything else is refused and nothing moves
 
-- ✅ Web Dashboard
+| Serial command, then Enter | Effect                |
+| -------------------------- | --------------------- |
+| `s1:90`                    | Servo 1 to 90 degrees |
+| `all:45`                   | All servos to 45      |
+| `center`, `wave`, `sweep`  | Run that preset       |
 
-## 🎯 Supported Boards
+## Parts and wiring
 
-- `esp32` - ESP32 DevKit
-- `esp32s3` - ESP32-S3
-- `esp32c5` - ESP32-C5 (WiFi 6)
-- `esp32cam` - ESP32-CAM
-- `esp8266` - ESP8266 (NodeMCU)
+| Part                    | Connect to                                                          |
+| ----------------------- | ------------------------------------------------------------------- |
+| Servo 1, 2, 3, 4 signal | GPIO 13, 12, 14, 27                                                 |
+| Servo power             | A separate 5 V supply, with its ground joined to the board's ground |
 
-## 🚀 Quick Start
+GPIO 12 must be low while an ESP32 starts. If the board does not boot with servo 2 connected, use another pin.
 
-### Prerequisites
+## Set up
 
-- [PlatformIO IDE](https://platformio.org/install/ide)
-- USB cable for programming
-
-### Installation
-
-1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
-
-## 📚 Dependencies
-
-Libraries (auto-installed by PlatformIO):
-
-- `me-no-dev/ESPAsyncWebServer`
-- `me-no-dev/AsyncTCP`
-- `me-no-dev/ESPAsyncWebServer`
-- `me-no-dev/AsyncTCP`
-- `me-no-dev/ESPAsyncWebServer`
-- `me-no-dev/AsyncTCP`
-- `me-no-dev/ESPAsyncWebServer`
-- `me-no-dev/ESPAsyncTCP`
-
-## 🔌 Pin Configuration
-
-| Pin Name | GPIO |
-|----------|------|
-| SERVO1_PIN | GPIO 13 |
-| SERVO2_PIN | GPIO 12 |
-| SERVO3_PIN | GPIO 14 |
-| SERVO4_PIN | GPIO 27 |
-
-## 🌐 Web Interface
-
-After uploading, open Serial Monitor to see the device IP address, then:
-1. Connect to the same WiFi network
-2. Open browser to `http://[device-ip]`
-3. Use the web dashboard to control the device
-
-## 📁 Project Structure
-
-```
-servo-controller/
-├── platformio.ini    # Build configuration
-├── src/
-│   └── main.cpp      # Main application code
-└── README.md         # This file
-```
-
-## 🛠️ Build Commands
+1. Set `WIFI_SSID` and `WIFI_PASSWORD` in `src/main.cpp`.
+2. Flash the board and open the address it prints in the serial monitor.
 
 ```bash
-# Build for default board
-pio run
-
-# Build for specific board
-pio run -e esp32
-pio run -e esp32cam
-
-# Upload firmware
-pio run -t upload
-
-# Clean build files
-pio run -t clean
-
-# Serial monitor
-pio device monitor
+pio run                 # compile for esp32
+pio run -t upload       # flash
+pio device monitor      # serial output at 115200 baud
 ```
 
-## 📖 License
+## Limits
 
-MIT License - See LICENSE for details.
+- All servos jump to 90 degrees when the board starts, at full speed. Keep fingers and linkages clear.
+- Nothing works until the board has joined Wi-Fi, serial commands included.
+- There is no password. Anyone on the same network can move the servos.
+- The board does not know where a servo really is, or whether it is blocked.

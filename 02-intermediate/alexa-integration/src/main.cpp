@@ -33,10 +33,27 @@ const char* TEMP_SENSOR_ID = "YOUR_TEMP_SENSOR_ID";
 #define LED_PIN 26        // LED for light (PWM capable)
 #define TEMP_SENSOR 34    // Temperature sensor pin
 
+// Many relay modules switch on when the pin is LOW. Set this to true for such a module.
+#define RELAY_ACTIVE_LOW false
+
 // ============ GLOBALS ============
 bool relayState = false;
-int lightBrightness = 0;
+int lightBrightness = 100;
 bool lightState = false;
+
+// ============ OUTPUTS ============
+int relayLevel(bool on) {
+  return on != RELAY_ACTIVE_LOW ? HIGH : LOW;
+}
+
+void setRelay(bool on) {
+  relayState = on;
+  digitalWrite(RELAY_PIN, relayLevel(on));
+}
+
+void updateLight() {
+  analogWrite(LED_PIN, lightState ? map(lightBrightness, 0, 100, 0, 255) : 0);
+}
 
 // ============ DEVICE CALLBACKS ============
 
@@ -44,8 +61,7 @@ bool lightState = false;
 bool onPowerState(const String &deviceId, bool &state) {
   Serial.printf("🔌 Switch %s turned %s\n", deviceId.c_str(), state ? "ON" : "OFF");
   
-  relayState = state;
-  digitalWrite(RELAY_PIN, relayState ? HIGH : LOW);
+  setRelay(state);
   
   return true;  // Request handled successfully
 }
@@ -56,11 +72,8 @@ bool onLightPowerState(const String &deviceId, bool &state) {
   
   lightState = state;
   
-  if (lightState) {
-    analogWrite(LED_PIN, map(lightBrightness, 0, 100, 0, 255));
-  } else {
-    analogWrite(LED_PIN, 0);
-  }
+  if (lightState && lightBrightness == 0) lightBrightness = 100;  // "Turn on" has to give light
+  updateLight();
   
   return true;
 }
@@ -69,11 +82,9 @@ bool onLightPowerState(const String &deviceId, bool &state) {
 bool onLightBrightness(const String &deviceId, int &brightness) {
   Serial.printf("🔆 Light brightness set to %d%%\n", brightness);
   
-  lightBrightness = brightness;
-  
-  if (lightState) {
-    analogWrite(LED_PIN, map(brightness, 0, 100, 0, 255));
-  }
+  lightBrightness = constrain(brightness, 0, 100);
+  if (lightBrightness > 0) lightState = true;  // "Set the light to 50%" also switches it on
+  updateLight();
   
   return true;
 }
@@ -85,10 +96,9 @@ bool onAdjustBrightness(const String &deviceId, int &brightnessDelta) {
   
   Serial.printf("🔆 Light brightness adjusted to %d%%\n", lightBrightness);
   
-  if (lightState) {
-    analogWrite(LED_PIN, map(lightBrightness, 0, 100, 0, 255));
-  }
+  updateLight();
   
+  brightnessDelta = lightBrightness;  // Sinric Pro expects the new brightness here
   return true;
 }
 
@@ -134,6 +144,11 @@ void setupSinricPro() {
   myLight.onBrightness(onLightBrightness);
   myLight.onAdjustBrightness(onAdjustBrightness);
   
+  // The sensor has to be known before begin(). A device first used later makes the library stop its connection
+  // for good, and "turn off" would no longer arrive.
+  SinricProTemperaturesensor &tempSensor = SinricPro[TEMP_SENSOR_ID];
+  (void)tempSensor;
+  
   // Setup Sinric Pro
   SinricPro.onConnected([](){
     Serial.println("✅ Connected to Sinric Pro");
@@ -148,6 +163,11 @@ void setupSinricPro() {
 
 // ============ SETUP ============
 void setup() {
+  // Relay off first. The level is set before the pin becomes an output, so the relay does not click on.
+  digitalWrite(RELAY_PIN, relayLevel(false));
+  pinMode(RELAY_PIN, OUTPUT);
+  setRelay(false);
+  
   Serial.begin(115200);
   delay(1000);
   
@@ -155,11 +175,9 @@ void setup() {
   Serial.println("============================\n");
   
   // Setup pins
-  pinMode(RELAY_PIN, OUTPUT);
   pinMode(LED_PIN, OUTPUT);
   pinMode(TEMP_SENSOR, INPUT);
   
-  digitalWrite(RELAY_PIN, LOW);
   analogWrite(LED_PIN, 0);
   
   // Connect WiFi
@@ -265,7 +283,7 @@ void loop() {
  * WIRING:
  *   Component   ESP32
  *   ---------   -----
- *   Relay    ── GPIO25
+ *   Relay    ── GPIO25 (see RELAY_ACTIVE_LOW)
  *   LED      ── GPIO26 (PWM)
  *   Sensor   ── GPIO34
  */

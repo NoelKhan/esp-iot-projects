@@ -25,12 +25,24 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 #define LED_PIN 2
 #define RELAY_PIN 5
 
+// Many relay modules switch on when the pin is LOW. Set this to true for such a module.
+#define RELAY_ACTIVE_LOW false
+
 // ============ WEB SERVER ============
 AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
 
 bool ledState = false;
 bool relayState = false;
+
+int relayLevel(bool on) {
+  return on != RELAY_ACTIVE_LOW ? HIGH : LOW;
+}
+
+void setRelay(bool on) {
+  relayState = on;
+  digitalWrite(RELAY_PIN, relayLevel(on));
+}
 
 // ============ HTML PAGE ============
 const char index_html[] PROGMEM = R"rawliteral(
@@ -61,19 +73,20 @@ const char index_html[] PROGMEM = R"rawliteral(
   <div id="wsStatus" class="ws-disconnected">Disconnected</div>
   <div class="container">
     <h1>🔌 ESP Control Panel</h1>
+    <p id="message" style="text-align:center;color:#ff4444"></p>
     
     <div class="card">
       <h2>💡 LED Control</h2>
       <button class="btn btn-on" onclick="sendCommand('led', 'on')">ON</button>
       <button class="btn btn-off" onclick="sendCommand('led', 'off')">OFF</button>
-      <div class="status online">Status: <span id="ledStatus">OFF</span></div>
+      <div class="status online">Status: <span id="ledStatus">-</span></div>
     </div>
     
     <div class="card">
       <h2>⚡ Relay Control</h2>
       <button class="btn btn-on" onclick="sendCommand('relay', 'on')">ON</button>
       <button class="btn btn-off" onclick="sendCommand('relay', 'off')">OFF</button>
-      <div class="status online">Status: <span id="relayStatus">OFF</span></div>
+      <div class="status online">Status: <span id="relayStatus">-</span></div>
     </div>
     
     <div class="card">
@@ -93,11 +106,15 @@ const char index_html[] PROGMEM = R"rawliteral(
       ws.onopen = () => {
         document.getElementById('wsStatus').className = 'ws-connected';
         document.getElementById('wsStatus').innerText = 'Connected';
+        document.getElementById('message').innerText = '';
       };
       
       ws.onclose = () => {
         document.getElementById('wsStatus').className = 'ws-disconnected';
         document.getElementById('wsStatus').innerText = 'Disconnected';
+        // The state is not known now
+        document.getElementById('ledStatus').innerText = '-';
+        document.getElementById('relayStatus').innerText = '-';
         setTimeout(connectWebSocket, 3000);
       };
       
@@ -124,6 +141,8 @@ const char index_html[] PROGMEM = R"rawliteral(
     function sendCommand(device, action) {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ device: device, action: action }));
+      } else {
+        document.getElementById('message').innerText = 'Not connected: "' + device + ' ' + action + '" was not sent';
       }
     }
     
@@ -134,6 +153,8 @@ const char index_html[] PROGMEM = R"rawliteral(
 )rawliteral";
 
 // ============ WEBSOCKET HANDLER ============
+void broadcastStatus();
+
 void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
   AwsFrameInfo *info = (AwsFrameInfo*)arg;
   if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT) {
@@ -149,8 +170,7 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
       ledState = (action == "on");
       digitalWrite(LED_PIN, ledState);
     } else if (device == "relay") {
-      relayState = (action == "on");
-      digitalWrite(RELAY_PIN, relayState);
+      setRelay(action == "on");  // Anything but "on" switches it off
     }
     
     // Broadcast state to all clients
@@ -168,6 +188,7 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventTyp
   switch (type) {
     case WS_EVT_CONNECT:
       Serial.printf("WebSocket client #%u connected\n", client->id());
+      broadcastStatus();
       break;
     case WS_EVT_DISCONNECT:
       Serial.printf("WebSocket client #%u disconnected\n", client->id());
@@ -196,10 +217,14 @@ void broadcastStatus() {
 
 // ============ SETUP ============
 void setup() {
+  // Relay off first. The level is set before the pin becomes an output, so the relay does not click on.
+  digitalWrite(RELAY_PIN, relayLevel(false));
+  pinMode(RELAY_PIN, OUTPUT);
+  setRelay(false);
+  
   Serial.begin(115200);
   
   pinMode(LED_PIN, OUTPUT);
-  pinMode(RELAY_PIN, OUTPUT);
   
   // Connect WiFi
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
