@@ -5,7 +5,9 @@
  */
 
 #include <Arduino.h>
+#include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <PID_v1.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
@@ -64,6 +66,11 @@ PID pid(&input, &output, &setpoint, Kp, Ki, Kd, DIRECT);
 bool pidEnabled = false;
 bool autoTuning = false;
 unsigned long lastTempRead = 0;
+
+// Web requests run on another task, so they only leave a request here and loop() carries it out.
+// Otherwise a Stop could land in the middle of the control code and be undone by it.
+enum Request { NONE, START_PID, START_TUNE, STOP };
+std::atomic<int> pendingRequest{NONE};
 
 // Data logging
 #define LOG_SIZE 100
@@ -128,11 +135,12 @@ void startAutoTune() {
   pid.SetMode(MANUAL);
 }
 
-// Heater off, and ends any auto-tune. PID carries on only if it is still enabled.
-void abortAutoTune() {
+// Heater, PID and auto-tune all off. Also how an auto-tune ends if it cannot finish.
+void stopAll() {
   autoTuning = false;
+  pidEnabled = false;
+  pid.SetMode(MANUAL);
   heaterOff();
-  pid.SetMode(pidEnabled ? AUTOMATIC : MANUAL);
 }
 
 void runAutoTune() {
@@ -165,8 +173,8 @@ void runAutoTune() {
   
   // Timeout after 15 minutes
   if (millis() - tuneStart > 900000) {
-    Serial.println("⚠️ Auto-tune timeout");
-    abortAutoTune();
+    Serial.println("⚠️ Auto-tune timeout. Heater and PID off.");
+    stopAll();
   }
 }
 
@@ -186,16 +194,40 @@ void completeAutoTune() {
   Serial.printf("   New PID: Kp=%.2f Ki=%.2f Kd=%.2f\n", Kp, Ki, Kd);
   
   pid.SetTunings(Kp, Ki, Kd);
+  heaterOff();  // PID starts from the current output, so do not hand it full power
   pid.SetMode(AUTOMATIC);
   pidEnabled = true;
 }
 
+// ============ REQUESTS FROM THE WEB PAGE ============
+void handleRequest() {
+  switch (pendingRequest.exchange(NONE)) {
+    case START_PID:
+      if (autoTuning) break;  // auto-tune starts PID itself when it finishes
+      pid.SetMode(AUTOMATIC);
+      pidEnabled = true;
+      Serial.println("🔄 PID: ON");
+      break;
+    case START_TUNE:
+      startAutoTune();
+      break;
+    case STOP:
+      stopAll();
+      Serial.println("🔄 PID and auto-tune: OFF");
+      break;
+  }
+}
+
 // Reads a number from the request into `value`, which is left alone if the parameter is missing.
-// Returns false for "nan" and "inf": every comparison with NaN is false, so the heater would never switch off.
+// Returns false for anything that is not a plain number. Text must not count as 0: with all gains at 0 the
+// heater stays at its last power. "nan" is refused too, because every comparison with it is false.
 bool readNumber(AsyncWebServerRequest *request, const char* name, double& value) {
   if (!request->hasParam(name)) return true;
-  double number = request->getParam(name)->value().toFloat();
-  if (!std::isfinite(number)) return false;
+  String text = request->getParam(name)->value();
+  text.trim();
+  char* end;
+  double number = strtod(text.c_str(), &end);
+  if (text.length() == 0 || *end != '\0' || !std::isfinite(number)) return false;
   value = number;
   return true;
 }
@@ -471,24 +503,26 @@ void setup() {
   
   server.on("/api/pid", HTTP_GET, [](AsyncWebServerRequest *request){
     if (request->hasParam("enable")) {
-      pidEnabled = request->getParam("enable")->value() == "true";
-      if (pidEnabled) pid.SetMode(AUTOMATIC);
-      else abortAutoTune();  // Stop means stop: heater off, and no auto-tune left to switch it back on
-      Serial.printf("🔄 PID: %s\n", pidEnabled ? "ON" : "OFF");
+      if (request->getParam("enable")->value() == "true") {
+        pendingRequest = START_PID;
+      } else {
+        pendingRequest = STOP;
+        setHeaterPower(0);  // at once, while loop() may still be waiting for the sensor
+      }
     }
     request->send(200, "text/plain", "OK");
   });
   
   server.on("/api/autotune", HTTP_GET, [](AsyncWebServerRequest *request){
-    startAutoTune();
+    pendingRequest = START_TUNE;
     request->send(200, "text/plain", "OK");
   });
   
   server.on("/api/tunings", HTTP_GET, [](AsyncWebServerRequest *request){
     double newKp = Kp, newKi = Ki, newKd = Kd;
     if (!readNumber(request, "kp", newKp) || !readNumber(request, "ki", newKi) || !readNumber(request, "kd", newKd)
-        || newKp < 0 || newKi < 0 || newKd < 0) {
-      request->send(400, "text/plain", "Gains must be numbers, 0 or more");
+        || newKp < 0 || newKi < 0 || newKd < 0 || (newKp == 0 && newKi == 0)) {
+      request->send(400, "text/plain", "Gains must be numbers, 0 or more, and kp and ki cannot both be 0");
       return;
     }
     Kp = newKp;
@@ -506,10 +540,13 @@ void setup() {
 
 // ============ LOOP ============
 void loop() {
+  handleRequest();
+  
   // Read temperature every second
   if (millis() - lastTempRead >= 1000) {
     lastTempRead = millis();
     bool sensorOk = readTemperature();
+    handleRequest();  // reading takes most of a second, so a Stop may have arrived meanwhile
     
     // Log temperature
     tempLog[logIndex] = input;
@@ -519,7 +556,7 @@ void loop() {
     if (!sensorOk) {
       if (autoTuning) {
         Serial.println("⚠️ Auto-tune stopped: no temperature reading");
-        abortAutoTune();
+        stopAll();
       }
       heaterOff();
     }
