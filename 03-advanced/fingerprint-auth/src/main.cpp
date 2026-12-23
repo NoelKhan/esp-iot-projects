@@ -18,6 +18,7 @@
 #endif
 
 #include <ESPAsyncWebServer.h>
+#include <WebAuthentication.h>
 #include <ArduinoJson.h>
 #include <atomic>
 
@@ -44,6 +45,8 @@ const char* ADMIN_PASSWORD = "";
 #define MAX_USERS 127       // R307 can store 127 fingerprints
 #define LOCK_DURATION 5000  // ms to unlock door
 #define ENROLL_WAIT 20000   // ms to wait for each step of an enrolment
+#define QUIET_TIME 5000     // ms of silence after the sensor missed an answer, longer than a late one can take
+#define NONCE_TIME 30000    // ms in which a login must be used
 
 // ============ GLOBALS ============
 AsyncWebServer server(80);
@@ -83,14 +86,56 @@ AccessLog accessLog[LOG_SIZE];
 int logIndex = 0;
 
 // ============ FINGERPRINT FUNCTIONS ============
+// An answer from the sensor does not say which command it belongs to. If one comes late, it looks like the answer
+// to the next command, and "command done" can look like "finger found". So after a missing answer nothing is sent
+// until the line was quiet for QUIET_TIME.
+bool inStep = false;
+
+bool waitForQuiet() {
+  unsigned long start = millis(), lastByte = start;
+  while (millis() - lastByte < QUIET_TIME) {
+    if (millis() - start > 3 * QUIET_TIME) return false;  // noise on the line, try again later
+    if (fpSerial.available()) {
+      fpSerial.read();
+      lastByte = millis();
+    } else {
+      delay(1);
+    }
+  }
+  return true;
+}
+
+// Every command to the sensor goes through here
+template <typename Command>
+uint8_t ask(Command command) {
+  if (!inStep) inStep = waitForQuiet();
+  if (!inStep) return FINGERPRINT_PACKETRECIEVEERR;
+  while (fpSerial.available()) fpSerial.read();
+  
+  uint8_t answer = command();
+  if (answer == FINGERPRINT_PACKETRECIEVEERR) {  // the library returns this for no answer and for a broken one
+    Serial.println("⚠️  No proper answer from the sensor, waiting a few seconds");
+    inStep = false;
+  }
+  return answer;
+}
+
 bool initFingerprint() {
   fpSerial.begin(57600, SERIAL_8N1, FP_RX, FP_TX);
+  inStep = false;  // an answer from before a restart may still come
   
-  if (finger.verifyPassword()) {
+  if (ask([] { return finger.verifyPassword() ? FINGERPRINT_OK : FINGERPRINT_PACKETRECIEVEERR; }) == FINGERPRINT_OK) {
     Serial.println("✅ Fingerprint sensor found");
     
-    finger.getTemplateCount();
-    Serial.printf("   Stored fingerprints: %d\n", finger.templateCount);
+    if (ask([] { return finger.getTemplateCount(); }) == FINGERPRINT_OK) {
+      Serial.printf("   Stored fingerprints: %d\n", finger.templateCount);
+    }
+    
+    // Sets finger.capacity, the number of places a search looks at. If it fails, use 64 as the library does.
+    // Must stay below 256: only then does an answer to another command always show up as confidence 0
+    if (ask([] { return finger.getParameters(); }) != FINGERPRINT_OK) finger.capacity = 64;
+    if (finger.capacity > MAX_USERS + 1) finger.capacity = MAX_USERS + 1;
+    Serial.printf("   Usable IDs: 1 to %d\n", finger.capacity - 1);
     
     return true;
   }
@@ -100,19 +145,23 @@ bool initFingerprint() {
 }
 
 int getFingerprintID() {
-  uint8_t p = finger.getImage();
+  uint8_t p = ask([] { return finger.getImage(); });
   
   if (p != FINGERPRINT_OK) {
     return -1;
   }
   
-  p = finger.image2Tz();
+  p = ask([] { return finger.image2Tz(); });
   if (p != FINGERPRINT_OK) {
     return -1;
   }
   
-  p = finger.fingerSearch();
-  if (p == FINGERPRINT_OK) {
+  p = ask([] { return finger.fingerSearch(); });
+  if (p == FINGERPRINT_OK && finger.confidence == 0) {
+    // Not a match but the answer to some other command
+    Serial.println("⚠️  Sensor answer out of step, ignored");
+    inStep = false;
+  } else if (p == FINGERPRINT_OK) {
     Serial.printf("✓ Found ID #%d (confidence: %d)\n", 
                   finger.fingerID, finger.confidence);
     return finger.fingerID;
@@ -128,7 +177,7 @@ int getFingerprintID() {
 bool waitForFinger(bool present) {
   unsigned long start = millis();
   while (millis() - start < ENROLL_WAIT && !cancelEnroll) {
-    uint8_t p = finger.getImage();
+    uint8_t p = ask([] { return finger.getImage(); });
     if (p == (present ? FINGERPRINT_OK : FINGERPRINT_NOFINGER)) return true;
     delay(50);
   }
@@ -145,7 +194,7 @@ bool enrollFingerprint(uint8_t id) {
   message = "Place the finger on the sensor";
   if (!waitForFinger(true)) return false;
   
-  p = finger.image2Tz(1);
+  p = ask([] { return finger.image2Tz(1); });
   if (p != FINGERPRINT_OK) {
     Serial.println("❌ Error converting image");
     return false;
@@ -160,14 +209,14 @@ bool enrollFingerprint(uint8_t id) {
   message = "Place the same finger again";
   if (!waitForFinger(true)) return false;
   
-  p = finger.image2Tz(2);
+  p = ask([] { return finger.image2Tz(2); });
   if (p != FINGERPRINT_OK) {
     Serial.println("❌ Error converting image");
     return false;
   }
   
   // Create model
-  p = finger.createModel();
+  p = ask([] { return finger.createModel(); });
   if (p != FINGERPRINT_OK) {
     Serial.println("❌ Fingerprints don't match");
     return false;
@@ -175,7 +224,7 @@ bool enrollFingerprint(uint8_t id) {
   
   // Store model
   if (cancelEnroll) return false;
-  p = finger.storeModel(id);
+  p = ask([=] { return finger.storeModel(id); });
   if (p == FINGERPRINT_OK) {
     Serial.printf("✅ Fingerprint stored as ID #%d\n", id);
     return true;
@@ -186,7 +235,7 @@ bool enrollFingerprint(uint8_t id) {
 }
 
 bool deleteFingerprint(uint8_t id) {
-  uint8_t p = finger.deleteModel(id);
+  uint8_t p = ask([=] { return finger.deleteModel(id); });
   
   if (p == FINGERPRINT_OK) {
     Serial.printf("🗑️  Deleted ID #%d\n", id);
@@ -248,7 +297,7 @@ bool removeAllUsers() {
 #ifdef ESP32
   saved = prefs.clear();
 #endif
-  bool erased = finger.emptyDatabase() == FINGERPRINT_OK;
+  bool erased = ask([] { return finger.emptyDatabase(); }) == FINGERPRINT_OK;
   Serial.println(erased && saved ? "🗑️  Database cleared" : "❌ Database not fully cleared");
   return erased && saved;
 }
@@ -447,14 +496,56 @@ const char index_html[] PROGMEM = R"rawliteral(
 )rawliteral";
 
 // ============ WEB REQUESTS ============
+// Digest login with one-time numbers (nonces). The library's own check would accept a login that somebody
+// copied from the network, for ever. Here each nonce is good for one request. The browser gets the next one with
+// the refusal ("stale") and repeats the request by itself. Only the web task uses these.
+const char* REALM = "Fingerprint Access";
+struct Nonce {
+  char text[33];  // "" = free or used
+  unsigned long issued;
+};
+Nonce nonces[8];
+int nextNonce = 0;
+
+// nonce NULL: is the password right, whatever the nonce?
+bool checkLogin(AsyncWebServerRequest *request, const char* nonce) {
+  return checkDigestAuthentication(request->authChallenge().c_str(), request->methodToString(), ADMIN_USER, ADMIN_PASSWORD,
+                                   REALM, false, nonce, NULL, request->url().c_str());
+}
+
+// True once for each nonce
+bool useLogin(AsyncWebServerRequest *request) {
+  for (Nonce& n : nonces) {
+    if (n.text[0] == 0 || millis() - n.issued > NONCE_TIME || !checkLogin(request, n.text)) continue;
+    n.text[0] = 0;
+    return true;
+  }
+  return false;
+}
+
+// Refuses the request and hands out a new nonce in place of the oldest one
+void askForLogin(AsyncWebServerRequest *request) {
+  Nonce& n = nonces[nextNonce];
+  nextNonce = (nextNonce + 1) % 8;
+  snprintf(n.text, sizeof(n.text), "%08lx%08lx%08lx%08lx", (unsigned long)esp_random(), (unsigned long)esp_random(),
+           (unsigned long)esp_random(), (unsigned long)esp_random());
+  n.issued = millis();
+  
+  String header = String("Digest realm=\"") + REALM + "\", qop=\"auth\", nonce=\"" + n.text + "\"";
+  if (checkLogin(request, NULL)) header += ", stale=true";  // right password, so the browser need not ask again
+  AsyncWebServerResponse *response = request->beginResponse(401, "text/plain", "Login needed");
+  response->addHeader("WWW-Authenticate", header.c_str());
+  request->send(response);
+}
+
 // Every route needs the admin login, the user list included.
 bool isAdmin(AsyncWebServerRequest *request) {
   if (strlen(ADMIN_PASSWORD) < 8) {
     request->send(403, "text/plain", "Set ADMIN_PASSWORD (8 characters or more) in src/main.cpp and flash the board again.");
     return false;
   }
-  if (!request->authenticate(ADMIN_USER, ADMIN_PASSWORD)) {
-    request->requestAuthentication();
+  if (!useLogin(request)) {
+    askForLogin(request);
     return false;
   }
   return true;
@@ -572,6 +663,8 @@ void setup() {
     int id = parseID(request);
     if (!id || !request->hasParam("name", true) || request->getParam("name", true)->value().length() == 0) {
       request->send(400, "text/plain", "Needs a name and an ID from 1 to 127");
+    } else if (id >= finger.capacity) {
+      request->send(400, "text/plain", "This sensor has no place for this ID. Take a lower one.");
     } else if (users[id].active) {
       request->send(409, "text/plain", "This ID is in use. Delete it first or take another one.");
     } else {

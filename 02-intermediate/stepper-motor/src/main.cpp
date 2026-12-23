@@ -45,7 +45,8 @@ enum State { IDLE, MOVING, HOME_FAST, HOME_BACKOFF, HOME_SLOW, DEMO };
 State state = IDLE;
 unsigned long homeStart = 0;
 int demoStep = 0;
-unsigned long demoPause = 0;
+bool demoPausing = false;
+unsigned long demoPauseStart = 0;
 
 // ============ MOTOR CONTROL ============
 void enableMotor() {
@@ -151,8 +152,10 @@ void runHoming() {
 // ============ NORMAL MOVES ============
 // One step of a move. False when it is finished or was stopped
 bool runMove() {
-  // At 0 the endstop is expected. Further out it means the motor has lost steps
-  if (stepper.distanceToGo() < 0 && stepper.currentPosition() > stepsPerMM && endstopPressed()) {
+  // At 0 the endstop is expected. Further out it means the motor has lost steps.
+  // After a new move the other way, the motor still brakes towards the endstop for a while: speed() shows that
+  bool towardsEndstop = stepper.distanceToGo() < 0 || stepper.speed() < 0;
+  if (towardsEndstop && stepper.currentPosition() > stepsPerMM && endstopPressed()) {
     fail("Hit the endstop during a move: the position was wrong. Home again");
     return false;
   }
@@ -168,9 +171,9 @@ bool readyToMove() {
 
 // Out to 50 mm and back, three times
 void runDemo() {
-  if (demoPause != 0 && millis() - demoPause < 500) return;
-  if (demoPause != 0) {
-    demoPause = 0;
+  if (demoPausing) {
+    if (millis() - demoPauseStart < 500) return;
+    demoPausing = false;
     if (++demoStep == 6) {
       state = IDLE;
       Serial.println("✅ Demo complete");
@@ -179,10 +182,40 @@ void runDemo() {
     if (!moveToMM(demoStep % 2 == 0 ? 50 : 0)) state = IDLE;
     return;
   }
-  if (!runMove() && state == DEMO) demoPause = millis() | 1;  // never 0
+  if (!runMove() && state == DEMO) {
+    demoPausing = true;
+    demoPauseStart = millis();
+  }
 }
 
 // ============ G-CODE PARSER ============
+// True when the line holds M18, M84 or M112 anywhere before a comment, whatever else is on it. Spaces and noise
+// inside the command are skipped. A digit right after it makes it another command, such as M180
+bool hasStop(const String& line) {
+  for (const char* start = line.c_str(); *start && *start != ';'; start++) {
+    for (const char* stop : {"M18", "M84", "M112"}) {
+      const char* p = start;
+      while (*stop && *p) {
+        if (toupper(*p) == *stop) stop++;
+        else if (*p > ' ' && *p < 127) break;
+        p++;
+      }
+      if (!*stop && !isdigit(*p)) return true;
+    }
+  }
+  return false;
+}
+
+// Perhaps it was meant as a stop, so a running motor stops
+void notUnderstood(const char* reason) {
+  if (state == IDLE) {
+    Serial.printf("❓ %s, nothing changed\n", reason);
+    return;
+  }
+  Serial.printf("❓ %s, stopping to be safe\n", reason);
+  disableMotor();
+}
+
 struct Command {
   char letter = 0;
   int code = -1;
@@ -220,7 +253,7 @@ bool parseCommand(const char* p, Command& cmd) {
 void processGCode(const String& line) {
   Command cmd;
   if (!parseCommand(line.c_str(), cmd)) {
-    Serial.println("❓ Not understood, nothing changed");
+    notUnderstood("Not understood");
     return;
   }
   bool hasX = !isnan(cmd.x), hasF = !isnan(cmd.f);
@@ -298,7 +331,7 @@ void runLine(String line) {
   } else if (readyToMove() && moveToMM(50)) {
     Serial.println("🎬 Running demo sequence...");
     demoStep = 0;
-    demoPause = 0;
+    demoPausing = false;
     state = DEMO;
   }
 }
@@ -306,18 +339,24 @@ void runLine(String line) {
 // Collects a line until Enter, however slowly it is typed. Half a line is never used
 void readSerial() {
   static String line;
-  static bool tooLong = false;
+  static bool tooLong = false, stop = false;
   while (Serial.available()) {
     char c = Serial.read();
     if (c == '\n' || c == '\r') {
-      if (tooLong) Serial.println("❓ Line too long, nothing changed");
+      if (stop || hasStop(line)) disableMotor();
+      else if (tooLong) notUnderstood("Line too long");
       else runLine(line);
       line = "";
-      tooLong = false;
-    } else if (line.length() < 80) {
-      line += c;
+      tooLong = stop = false;
+    } else if (c == '\b' || c == 127) {  // backspace
+      if (line.length() > 0) line.remove(line.length() - 1);
     } else {
-      tooLong = true;
+      if (line.length() >= 80) {  // keep only the end, but don't miss a stop command
+        tooLong = true;
+        if (hasStop(line)) stop = true;
+        line = line.substring(70);
+      }
+      line += c;
     }
   }
 }
