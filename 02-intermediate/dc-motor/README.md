@@ -2,16 +2,20 @@
 
 Drives two DC motors through an L298N, L293D or TB6612 H-bridge, from a web page or the serial monitor.
 
-**Status: compiles, not tested on hardware.** The `esp32` environment (`esp32dev`) compiled and linked on
-2026-12-23 with PlatformIO 6.2.0 and `espressif32` 6.13.0. It has not been run on a board or in
-a simulator, and the other environments in `platformio.ini` were not built.
+**Status: compiles, not tested on hardware.** The `esp32`, `esp32s3` and `esp8266` environments compiled and linked on
+2026-12-24. The rules below passed a test with simulated parts. Nothing has been run on a real board or motor.
 
 ## What it does
 
 - Speed from -255 to 255 per motor, 20 kHz PWM. An L293D is rated for about 5 kHz: lower `PWM_FREQ` for it
-- Forward, reverse, left, right, stop and brake
-- Web page on port 80, polling `/api/status` once a second
-- Serial commands: `a:100`, `b:-50`, `forward`, `reverse`, `left`, `right`, `brake`, `stop`
+- **The motors run only while the page keeps asking.** The page repeats its command four times a second. The board stops the motors one second after the last one, so also when the page is closed, the phone sleeps or Wi-Fi drops
+- A slider keeps its speed while the page is open and visible. Switching to another tab or app stops the motors
+- The arrow buttons drive while you hold them. Letting go anywhere, a cancelled touch or a change of window stops the motors
+- After a stop, whatever caused it, nothing starts again by itself. A start that was delayed on the network and arrives after the stop is refused
+- One page drives at a time. Every page can stop the motors
+- The page says so when STOP has not reached the board, and keeps trying
+- STOP lets the motors turn freely. BRAKE brakes at full strength until the next command
+- Serial commands work without Wi-Fi. **They end after 10 seconds**, because nothing repeats them. Change `SERIAL_RUN_MS` if you need longer
 
 ## Parts and wiring
 
@@ -21,9 +25,13 @@ a simulator, and the other environments in `platformio.ini` were not built.
 | Motor B enable (PWM) / IN1 / IN2 | GPIO 14 / 12 / 13                                     |
 | Motor supply                     | The driver's own supply, ground shared with the ESP32 |
 
+These pins are for a classic ESP32. An ESP32-S3 has no GPIO 25 and uses 26 and 27 for its flash, and an ESP8266 has none of the
+three: choose other pins there. GPIO 12 is a boot strapping pin and must be low at reset.
+
 ## Set up
 
 1. Set `WIFI_SSID` and `WIFI_PASSWORD` in `src/main.cpp`.
+2. Lift the wheels off the ground for the first test.
 
 ```bash
 pio run                 # compile for esp32
@@ -31,13 +39,16 @@ pio run -t upload       # flash
 pio device monitor      # serial output at 115200 baud
 ```
 
-Libraries, installed by PlatformIO: `bblanchon/ArduinoJson@^7.0.4`, `esp32async/ESPAsyncWebServer@^3.6.0`, `esp32async/AsyncTCP@^3.3.2`.
+Serial commands: `stop`, `brake`, `a:100`, `b:-50`, `forward`, `reverse`, `left`, `right`.
+
+Web requests: `/api/drive?a=100&b=-50` (runs for one second, repeat it to go on), `/api/move?dir=stop`, `/api/move?dir=brake`,
+`/api/status`. Older scripts that call `/api/motor`, or `/api/move` with a direction, no longer drive the motors.
 
 ## Limits
 
-- `brake` keeps the last PWM duty, so it brakes weakly after a low speed and does nothing after `stop`. Do not use it to hold a load.
-- It waits for Wi-Fi at start, so serial commands do not work until it has connected once.
-- The web page has no login: anyone on the same network can use it.
-- Motors keep running if Wi-Fi drops; there is no watchdog.
-- Speed changes apply at once. The ramp code (`updateRamps()`) is there but never has anything to do.
-- GPIO 12 is a boot strapping pin and must be low at reset.
+- **Don't rely on this to keep people safe.** If the board hangs, the motors keep their last speed. Add a switch that cuts the motor supply.
+- A weak Wi-Fi link that loses more than a second of requests stops the motors. Press again to go on.
+- The web page has no login: anyone on the same network can drive the motors.
+- BRAKE short-circuits the motor through the driver. It slows a load down but does not hold it like a mechanical brake.
+- Speed changes apply at once, there is no ramp.
+- `esp32c5` and `esp32cam` in `platformio.ini` do not build.
