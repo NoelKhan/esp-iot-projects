@@ -70,16 +70,18 @@ float tempLog[LOG_SIZE];
 int logIndex = 0;
 
 // ============ TEMPERATURE READING ============
-float readTemperature() {
+// Updates `input` and returns true. Returns false, leaving `input` alone, if the sensor does not answer.
+bool readTemperature() {
   sensors.requestTemperatures();
   float temp = sensors.getTempCByIndex(0);
   
   if (temp == DEVICE_DISCONNECTED_C) {
-    Serial.println("⚠️ Sensor disconnected!");
-    return input;  // Return last reading
+    Serial.println("⚠️ Sensor missing or disconnected! Heater off.");
+    return false;
   }
   
-  return temp;
+  input = temp;
+  return true;
 }
 
 // ============ HEATER CONTROL ============
@@ -91,6 +93,11 @@ void setHeaterPower(int power) {
   #elif defined(ESP8266)
     analogWrite(HEATER_PIN, power);
   #endif
+}
+
+void heaterOff() {
+  output = 0;
+  setHeaterPower(0);
 }
 
 // ============ AUTO-TUNE (Ziegler-Nichols) ============
@@ -120,6 +127,13 @@ void startAutoTune() {
   pid.SetMode(MANUAL);
 }
 
+// Ends an unfinished auto-tune with the heater off. PID carries on only if it was on before.
+void abortAutoTune() {
+  autoTuning = false;
+  heaterOff();
+  pid.SetMode(pidEnabled ? AUTOMATIC : MANUAL);
+}
+
 void runAutoTune() {
   if (!autoTuning) return;
   
@@ -145,13 +159,13 @@ void runAutoTune() {
   // Complete after 10 cycles
   if (tuneCycles >= 10) {
     completeAutoTune();
+    return;
   }
   
   // Timeout after 15 minutes
   if (millis() - tuneStart > 900000) {
     Serial.println("⚠️ Auto-tune timeout");
-    autoTuning = false;
-    pid.SetMode(AUTOMATIC);
+    abortAutoTune();
   }
 }
 
@@ -473,20 +487,32 @@ void loop() {
   // Read temperature every second
   if (millis() - lastTempRead >= 1000) {
     lastTempRead = millis();
-    input = readTemperature();
+    bool sensorOk = readTemperature();
     
     // Log temperature
     tempLog[logIndex] = input;
     logIndex = (logIndex + 1) % LOG_SIZE;
     
+    // Never heat without a temperature reading
+    if (!sensorOk) {
+      if (autoTuning) {
+        Serial.println("⚠️ Auto-tune stopped: no temperature reading");
+        abortAutoTune();
+      }
+      heaterOff();
+    }
     // Run auto-tune if active
-    if (autoTuning) {
+    else if (autoTuning) {
       runAutoTune();
     }
     // Run PID if enabled
     else if (pidEnabled) {
       pid.Compute();
       setHeaterPower(output);
+    }
+    // Nothing is controlling the heater, so keep it off
+    else {
+      heaterOff();
     }
     
     // Serial output
