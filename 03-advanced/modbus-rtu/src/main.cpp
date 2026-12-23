@@ -248,33 +248,60 @@ void setup() {
 }
 
 // ============ COMMAND PARSING ============
+#define MAX_LINE 64
+#define MAX_READ_REGISTERS 64   // ModbusMaster keeps only this many
+#define MAX_READ_COILS 1024     // the same 64 registers, 16 coils each
+
+// Collects typed characters and returns true once a whole line is in `line`. It never gives up
+// waiting for Enter, so a pause while typing cannot send half a number.
+bool readLine(String& line) {
+  static String buffer;
+  static bool tooLong = false;
+  
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c != '\n' && c != '\r') {
+      if (buffer.length() < MAX_LINE) buffer += c;
+      else tooLong = true;
+      continue;
+    }
+    line = buffer;
+    bool usable = !tooLong;
+    buffer = "";
+    tooLong = false;
+    if (!usable) Serial.println("❌ Not sent. Line too long");
+    else if (line.length() > 0) return true;
+  }
+  return false;
+}
+
 // Reads "<command> <register> <number>". False unless there are exactly two decimal numbers
 // and the register is a valid Modbus address, so a mistyped command never reaches the bus.
 bool parseTwo(const String& cmd, long& first, long& second) {
   char extra;
-  return sscanf(cmd.c_str(), "%*s %ld %ld %c", &first, &second, &extra) == 2
+  return sscanf(cmd.c_str(), "%*s %ld%*[ \t]%ld %c", &first, &second, &extra) == 2
       && first >= 0 && first <= 65535;
 }
 
 // ============ LOOP ============
 void loop() {
   // Handle Serial commands
-  if (Serial.available()) {
-    String cmd = Serial.readStringUntil('\n');
+  String cmd;
+  if (readLine(cmd)) {
     cmd.trim();
     long addr, number;
     
     if (cmd.startsWith("rh ")) {
-      if (parseTwo(cmd, addr, number) && number >= 1 && number <= 65535) readHoldingRegisters(addr, number);
-      else Serial.println("❌ Not sent. Use: rh <addr> <count>, in decimal");
+      if (parseTwo(cmd, addr, number) && number >= 1 && number <= MAX_READ_REGISTERS) readHoldingRegisters(addr, number);
+      else Serial.println("❌ Not sent. Use: rh <addr> <count>, in decimal, count 1 to 64");
     }
     else if (cmd.startsWith("ri ")) {
-      if (parseTwo(cmd, addr, number) && number >= 1 && number <= 65535) readInputRegisters(addr, number);
-      else Serial.println("❌ Not sent. Use: ri <addr> <count>, in decimal");
+      if (parseTwo(cmd, addr, number) && number >= 1 && number <= MAX_READ_REGISTERS) readInputRegisters(addr, number);
+      else Serial.println("❌ Not sent. Use: ri <addr> <count>, in decimal, count 1 to 64");
     }
     else if (cmd.startsWith("rc ")) {
-      if (parseTwo(cmd, addr, number) && number >= 1 && number <= 65535) readCoils(addr, number);
-      else Serial.println("❌ Not sent. Use: rc <addr> <count>, in decimal");
+      if (parseTwo(cmd, addr, number) && number >= 1 && number <= MAX_READ_COILS) readCoils(addr, number);
+      else Serial.println("❌ Not sent. Use: rc <addr> <count>, in decimal, count 1 to 1024");
     }
     else if (cmd.startsWith("wh ")) {
       // Negative values are allowed for signed registers
