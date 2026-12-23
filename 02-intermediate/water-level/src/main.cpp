@@ -5,6 +5,7 @@
  */
 
 #include <Arduino.h>
+#include <atomic>
 #include <ArduinoJson.h>
 
 #ifdef ESP32
@@ -56,6 +57,7 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 #define BUZZER_PIN 25
 #define PUMP_PIN 4            // Optional pump control
 #define MAX_MISSED_READINGS 6 // Pump stops after this many in a row (2 per second)
+#define MIN_GOOD_READINGS 3   // Needed in a row before the level is trusted
 
 // ============ GLOBALS ============
 AsyncWebServer server(80);
@@ -67,7 +69,14 @@ float waterVolume = 0;        // liters (if tank size known)
 bool lowAlert = false;
 bool highAlert = false;
 bool pumpRunning = false;
-int missedReadings = MAX_MISSED_READINGS;  // No level is known until the first good reading
+bool levelKnown = false;      // false at power-on and after the sensor was lost
+int missedReadings = 0;
+int goodReadings = 0;
+
+// Web requests run on another task, so they only leave a request here and loop() carries it out.
+// Otherwise a start and a stop could overlap and leave the relay on.
+enum PumpRequest { NONE, PUMP_ON, PUMP_OFF };
+std::atomic<int> pumpRequest{NONE};
 
 // History for graphing
 #define HISTORY_SIZE 60
@@ -78,7 +87,6 @@ int historyIndex = 0;
 float readWaterLevel();
 void updateMeasurements();
 void checkAlerts();
-bool levelKnown();
 bool highLevelReached();
 const char* pumpBlockReason();
 bool setPump(bool state);
@@ -101,6 +109,9 @@ float readUltrasonic() {
   
   // Calculate distance
   float distance = duration * 0.0343 / 2;
+  
+  // Further away than the tank bottom: the sensor is not looking at this tank
+  if (distance > TANK_HEIGHT + SENSOR_OFFSET + 5) return -1;
   
   // Convert to water level (sensor measures from top)
   float level = TANK_HEIGHT + SENSOR_OFFSET - distance;
@@ -147,9 +158,16 @@ void updateMeasurements() {
   float level = readWaterLevel();
   
   if (level >= 0) {
-    // Smooth the reading, but start from the real level at power-on or after the sensor was lost
-    waterLevel = levelKnown() ? (waterLevel * 0.8) + (level * 0.2) : level;
     missedReadings = 0;
+    if (levelKnown) {
+      // Smooth the reading
+      waterLevel = (waterLevel * 0.8) + (level * 0.2);
+    } else {
+      // Start from the highest of the first few readings, so one stray value cannot hide a full tank
+      waterLevel = goodReadings == 0 ? level : max(waterLevel, level);
+      goodReadings++;
+      levelKnown = goodReadings >= MIN_GOOD_READINGS;
+    }
     
     // Calculate percentage
     waterPercent = (waterLevel / TANK_HEIGHT) * 100;
@@ -157,17 +175,16 @@ void updateMeasurements() {
     // Estimate volume (assuming rectangular tank 50x50cm)
     // Adjust for your tank shape
     waterVolume = (waterLevel * 50 * 50) / 1000;  // liters
-  } else if (missedReadings < MAX_MISSED_READINGS) {
-    missedReadings++;
-    if (!levelKnown()) Serial.println("⚠️ Level sensor not answering!");
+  } else {
+    goodReadings = 0;
+    if (levelKnown && ++missedReadings >= MAX_MISSED_READINGS) {
+      levelKnown = false;
+      Serial.println("⚠️ Level sensor not answering!");
+    }
   }
 }
 
 // ============ ALERTS ============
-bool levelKnown() {
-  return missedReadings < MAX_MISSED_READINGS;
-}
-
 // The high float is a direct "tank is full" signal, so it skips the smoothing.
 bool highLevelReached() {
   #ifdef USE_FLOAT_SWITCH
@@ -199,16 +216,19 @@ void checkAlerts() {
   
   // Checked on every reading, not only when an alert starts
   const char* reason = pumpBlockReason();
-  if (pumpRunning && reason) {
-    Serial.printf("⚠️ Pump stopped: %s\n", reason);
-    setPump(false);
+  if (reason) {
+    if (pumpRunning) {
+      Serial.printf("⚠️ Pump stopped: %s\n", reason);
+      setPump(false);
+    }
+    digitalWrite(PUMP_PIN, LOW);
   }
 }
 
 // ============ PUMP CONTROL ============
 // Why the pump must not run right now, or nullptr if it may.
 const char* pumpBlockReason() {
-  if (!levelKnown()) return "no reading from the level sensor";
+  if (!levelKnown) return "no steady reading from the level sensor";
   if (highAlert || highLevelReached()) return "high water level";
   return nullptr;
 }
@@ -393,7 +413,11 @@ void setup() {
   // Initialize sensor pins
   #ifdef USE_ULTRASONIC
     pinMode(TRIG_PIN, OUTPUT);
-    pinMode(ECHO_PIN, INPUT);
+    #ifdef ESP32
+      pinMode(ECHO_PIN, INPUT_PULLDOWN);  // a broken wire then reads as no echo
+    #else
+      pinMode(ECHO_PIN, INPUT);
+    #endif
     Serial.println("📡 Using: Ultrasonic sensor");
   #endif
   
@@ -436,7 +460,7 @@ void setup() {
     doc["lowAlert"] = lowAlert;
     doc["highAlert"] = highAlert;
     doc["pumpOn"] = pumpRunning;
-    doc["levelKnown"] = levelKnown();
+    doc["levelKnown"] = levelKnown;
     
     JsonArray hist = doc["history"].to<JsonArray>();
     for (int i = 0; i < HISTORY_SIZE; i++) {
@@ -452,10 +476,13 @@ void setup() {
   server.on("/api/pump", HTTP_GET, [](AsyncWebServerRequest *request){
     if (request->hasParam("state")) {
       bool state = request->getParam("state")->value() == "1";
-      if (!setPump(state)) {
-        request->send(409, "text/plain", "Pump not started: high water level, or no reading from the level sensor");
+      const char* reason = pumpBlockReason();
+      if (state && reason) {
+        request->send(409, "text/plain", String("Pump not started: ") + reason);
         return;
       }
+      pumpRequest = state ? PUMP_ON : PUMP_OFF;
+      if (!state) digitalWrite(PUMP_PIN, LOW);  // at once, without waiting for loop()
     }
     request->send(200, "text/plain", "OK");
   });
@@ -470,6 +497,10 @@ void setup() {
 void loop() {
   static unsigned long lastRead = 0;
   static unsigned long lastHistory = 0;
+  
+  // Pump requests from the web page
+  int wanted = pumpRequest.exchange(NONE);
+  if (wanted != NONE) setPump(wanted == PUMP_ON);
   
   // Read sensor every 500ms
   if (millis() - lastRead >= 500) {
