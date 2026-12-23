@@ -12,10 +12,33 @@
 
 RCSwitch mySwitch = RCSwitch();
 
-// Saved codes
-unsigned long savedCodes[10];
-int savedBits[10];
-int codeCount = 0;
+// Saved codes. A code keeps its number until it is deleted, so a number never starts to mean another device.
+#define MAX_CODES 10
+struct SavedCode {
+  bool used;
+  unsigned long value;
+  unsigned int bits;
+  unsigned int protocol;
+  unsigned int pulseLength;
+};
+SavedCode savedCodes[MAX_CODES];
+
+// Only the next code after "record" is saved, so a neighbour's remote cannot fill the list.
+bool recording = false;
+
+// The line typed so far. Nothing runs before Enter.
+#define MAX_LINE 24
+String line;
+bool lineTooLong = false;
+
+void printHelp() {
+  Serial.println("📌 Commands (press Enter after each):");
+  Serial.println("  record    save the next button you press on a remote");
+  Serial.println("  list      show the saved codes");
+  Serial.println("  1 to 10   send that saved code");
+  Serial.println("  delete 3  forget code 3");
+  Serial.println("  test      send a test code five times\n");
+}
 
 void setup() {
   Serial.begin(115200);
@@ -26,11 +49,81 @@ void setup() {
   
   // Transmitter
   mySwitch.enableTransmit(RF_SEND_PIN);
-  mySwitch.setProtocol(1);  // Try 1-7 if not working
-  mySwitch.setPulseLength(350);
   
   Serial.println("✅ RF Receiver ready");
-  Serial.println("📌 Press your 433MHz remote buttons\n");
+  printHelp();
+}
+
+// Returns 1 to MAX_CODES, or 0 if the text is not exactly such a number.
+int parseSlot(const String& text) {
+  if (text.length() < 1 || text.length() > 2) return 0;
+  for (unsigned int i = 0; i < text.length(); i++) {
+    if (text.charAt(i) < '0' || text.charAt(i) > '9') return 0;
+  }
+  int number = text.toInt();
+  return number <= MAX_CODES ? number : 0;
+}
+
+void saveCode(unsigned long value, unsigned int bits, unsigned int protocol, unsigned int pulseLength) {
+  int slot = -1;
+  for (int i = MAX_CODES - 1; i >= 0; i--) {
+    if (!savedCodes[i].used) {
+      slot = i;
+    } else if (savedCodes[i].value == value && savedCodes[i].bits == bits && savedCodes[i].protocol == protocol) {
+      Serial.println("Already saved as code #" + String(i + 1) + "\n");
+      return;
+    }
+  }
+  if (slot < 0) {
+    Serial.println("❌ Not saved: all " + String(MAX_CODES) + " numbers are used. Delete one first.\n");
+    return;
+  }
+  savedCodes[slot] = {true, value, bits, protocol, pulseLength};
+  Serial.println("💾 Saved as code #" + String(slot + 1) + "\n");
+}
+
+void sendCode(int slot) {
+  const SavedCode& code = savedCodes[slot - 1];
+  if (!code.used) {
+    Serial.println("❌ No code #" + String(slot));
+    return;
+  }
+  Serial.println("📤 Sending code #" + String(slot));
+  mySwitch.setProtocol(code.protocol);
+  mySwitch.setPulseLength(code.pulseLength);
+  mySwitch.send(code.value, code.bits);
+}
+
+void runLine(const String& text) {
+  int slot = parseSlot(text);
+  if (slot > 0) {
+    sendCode(slot);
+  } else if (text == "l" || text == "list") {
+    Serial.println("\n📋 Saved Codes:");
+    for (int i = 0; i < MAX_CODES; i++) {
+      if (!savedCodes[i].used) continue;
+      Serial.println("  #" + String(i + 1) + ": " + String(savedCodes[i].value) + " (" + String(savedCodes[i].bits) +
+                     " bits, protocol " + String(savedCodes[i].protocol) + ")");
+    }
+    Serial.println();
+  } else if (text == "r" || text == "record") {
+    recording = true;
+    Serial.println("⏺️ Press the button once on your remote");
+  } else if (text.startsWith("delete ") && (slot = parseSlot(text.substring(7))) > 0) {
+    savedCodes[slot - 1].used = false;
+    Serial.println("Deleted code #" + String(slot));
+  } else if (text == "t" || text == "test") {
+    Serial.println("📤 Test transmission...");
+    mySwitch.setProtocol(1);
+    mySwitch.setPulseLength(350);
+    for (int i = 0; i < 5; i++) {
+      mySwitch.send(1234567, 24);
+      delay(500);
+    }
+  } else {
+    Serial.println("❌ Not understood, nothing sent: " + text);
+    printHelp();
+  }
 }
 
 void loop() {
@@ -39,8 +132,8 @@ void loop() {
     unsigned long code = mySwitch.getReceivedValue();
     
     if (code != 0) {
-      int bits = mySwitch.getReceivedBitlength();
-      int protocol = mySwitch.getReceivedProtocol();
+      unsigned int bits = mySwitch.getReceivedBitlength();
+      unsigned int protocol = mySwitch.getReceivedProtocol();
       
       Serial.println("📥 Received RF Code:");
       Serial.println("  Code: " + String(code));
@@ -48,43 +141,30 @@ void loop() {
       Serial.println("  Protocol: " + String(protocol));
       Serial.println("  Binary: " + String(code, BIN));
       
-      // Save code
-      if (codeCount < 10) {
-        savedCodes[codeCount] = code;
-        savedBits[codeCount] = bits;
-        codeCount++;
-        Serial.println("💾 Saved as code #" + String(codeCount) + "\n");
+      if (recording) {
+        recording = false;
+        saveCode(code, bits, protocol, mySwitch.getReceivedDelay());
       }
     }
     
     mySwitch.resetAvailable();
   }
   
-  // Serial commands
-  if (Serial.available()) {
-    char cmd = Serial.read();
-    
-    if (cmd >= '1' && cmd <= '9') {
-      int idx = cmd - '1';
-      if (idx < codeCount) {
-        Serial.println("📤 Sending code #" + String(idx + 1));
-        mySwitch.send(savedCodes[idx], savedBits[idx]);
-        delay(100);
-      }
-    } else if (cmd == 'l') {
-      Serial.println("\n📋 Saved Codes:");
-      for (int i = 0; i < codeCount; i++) {
-        Serial.println("  #" + String(i + 1) + ": " + String(savedCodes[i]) + " (" + String(savedBits[i]) + " bits)");
-      }
-      Serial.println();
-    } else if (cmd == 't') {
-      // Test transmission
-      Serial.println("📤 Test transmission...");
-      for (int i = 0; i < 5; i++) {
-        mySwitch.send(1234567, 24);
-        delay(500);
-      }
+  // Serial commands: collect a whole line, however long the typing takes
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c != '\n' && c != '\r') {
+      if (line.length() < MAX_LINE) line += c;
+      else lineTooLong = true;
+      continue;
     }
+    String text = line;
+    bool tooLong = lineTooLong;
+    line = "";
+    lineTooLong = false;
+    text.trim();
+    if (tooLong) Serial.println("❌ Line too long, nothing sent");
+    else if (text.length() > 0) runLine(text);
   }
   
   delay(10);
@@ -113,15 +193,11 @@ void loop() {
  * - Doorbells
  * 
  * PROTOCOLS:
- * - Try protocols 1-7 if device not working
- * - Pulse length: 300-400 (common)
+ * - The protocol and pulse length are recorded with each code and used again when it is sent
  * - Most use 24-bit codes
  * 
  * COMMANDS:
- * - Press remote to record
- * - '1'-'9': Replay saved codes
- * - 'l': List saved codes
- * - 't': Test transmission
+ * - Press Enter after each: record, list, 1 to 10, delete <number>, test
  * 
  * SECURITY:
  * - Fixed codes (easy to clone)
