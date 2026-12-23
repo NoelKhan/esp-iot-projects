@@ -12,7 +12,7 @@ a simulator, and the other environments in `platformio.ini` were not built.
 
 - Setpoint from 20 to 100 C and a live chart on the page
 - Gains through `/api/tunings?kp=2&ki=0.5&kd=1`. The page's Kp/Ki/Kd boxes are refreshed every second, which overwrites what you type
-- A simple relay auto-tune
+- A simple relay auto-tune. The Stop button and `/api/pid?enable=false` stop both PID and a running auto-tune
 - Heater off when the sensor stops answering, when an auto-tune times out (15 minutes), and whenever neither PID nor auto-tune is running
 
 ## Parts and wiring
@@ -42,5 +42,4 @@ Libraries, installed by PlatformIO: `milesburton/DallasTemperature@^3.11.0`, `pa
 - While the sensor is not answering, the page keeps showing the last temperature (0 C if there never was one). If PID was on, heating resumes when the sensor answers again. An auto-tune has to be started again.
 - The web page has no login: anyone on the same network can use it.
 - Auto-tune is rough. It times half an oscillation as if it were a full one, so Ki comes out about twice too high and Kd about half, and it uses a fixed estimate for the amplitude. Check its gains before using them.
-- **Turning PID off does not stop a running auto-tune.** To stop one, cut the heater's power and reset the board.
 - 1 kHz PWM suits a MOSFET, not a zero-cross solid-state relay.

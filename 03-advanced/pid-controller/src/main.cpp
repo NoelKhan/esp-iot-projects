@@ -5,6 +5,7 @@
  */
 
 #include <Arduino.h>
+#include <cmath>
 #include <PID_v1.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
@@ -127,7 +128,7 @@ void startAutoTune() {
   pid.SetMode(MANUAL);
 }
 
-// Ends an unfinished auto-tune with the heater off. PID carries on only if it was on before.
+// Heater off, and ends any auto-tune. PID carries on only if it is still enabled.
 void abortAutoTune() {
   autoTuning = false;
   heaterOff();
@@ -187,6 +188,16 @@ void completeAutoTune() {
   pid.SetTunings(Kp, Ki, Kd);
   pid.SetMode(AUTOMATIC);
   pidEnabled = true;
+}
+
+// Reads a number from the request into `value`, which is left alone if the parameter is missing.
+// Returns false for "nan" and "inf": every comparison with NaN is false, so the heater would never switch off.
+bool readNumber(AsyncWebServerRequest *request, const char* name, double& value) {
+  if (!request->hasParam(name)) return true;
+  double number = request->getParam(name)->value().toFloat();
+  if (!std::isfinite(number)) return false;
+  value = number;
+  return true;
 }
 
 // ============ WEB INTERFACE ============
@@ -296,11 +307,11 @@ const char index_html[] PROGMEM = R"rawliteral(
           document.getElementById('output').textContent = Math.round(d.output / 2.55);
           document.getElementById('outputBar').style.width = (d.output / 2.55) + '%';
           
-          pidOn = d.pidEnabled;
+          pidOn = d.pidEnabled || d.autoTuning;  // the button stops both
           document.getElementById('pidStatus').className = d.pidEnabled ? 'on' : 'off';
           document.getElementById('pidStatus').textContent = d.pidEnabled ? 'PID ON' : 'PID OFF';
-          document.getElementById('pidBtn').textContent = d.pidEnabled ? 'Stop PID' : 'Start PID';
-          document.getElementById('pidBtn').className = d.pidEnabled ? 'danger' : 'success';
+          document.getElementById('pidBtn').textContent = pidOn ? 'Stop' : 'Start PID';
+          document.getElementById('pidBtn').className = pidOn ? 'danger' : 'success';
           
           document.getElementById('tuneStatus').className = d.autoTuning ? 'on' : 'off';
           document.getElementById('tuneStatus').textContent = d.autoTuning ? 'TUNING...' : 'Auto-Tune OFF';
@@ -447,7 +458,12 @@ void setup() {
   
   server.on("/api/setpoint", HTTP_GET, [](AsyncWebServerRequest *request){
     if (request->hasParam("value")) {
-      setpoint = constrain(request->getParam("value")->value().toFloat(), TEMP_MIN, TEMP_MAX);
+      double target = setpoint;
+      if (!readNumber(request, "value", target)) {
+        request->send(400, "text/plain", "Not a number");
+        return;
+      }
+      setpoint = constrain(target, TEMP_MIN, TEMP_MAX);
       Serial.printf("🎯 Setpoint: %.1f°C\n", setpoint);
     }
     request->send(200, "text/plain", "OK");
@@ -456,8 +472,8 @@ void setup() {
   server.on("/api/pid", HTTP_GET, [](AsyncWebServerRequest *request){
     if (request->hasParam("enable")) {
       pidEnabled = request->getParam("enable")->value() == "true";
-      pid.SetMode(pidEnabled ? AUTOMATIC : MANUAL);
-      if (!pidEnabled) setHeaterPower(0);
+      if (pidEnabled) pid.SetMode(AUTOMATIC);
+      else abortAutoTune();  // Stop means stop: heater off, and no auto-tune left to switch it back on
       Serial.printf("🔄 PID: %s\n", pidEnabled ? "ON" : "OFF");
     }
     request->send(200, "text/plain", "OK");
@@ -469,9 +485,15 @@ void setup() {
   });
   
   server.on("/api/tunings", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("kp")) Kp = request->getParam("kp")->value().toFloat();
-    if (request->hasParam("ki")) Ki = request->getParam("ki")->value().toFloat();
-    if (request->hasParam("kd")) Kd = request->getParam("kd")->value().toFloat();
+    double newKp = Kp, newKi = Ki, newKd = Kd;
+    if (!readNumber(request, "kp", newKp) || !readNumber(request, "ki", newKi) || !readNumber(request, "kd", newKd)
+        || newKp < 0 || newKi < 0 || newKd < 0) {
+      request->send(400, "text/plain", "Gains must be numbers, 0 or more");
+      return;
+    }
+    Kp = newKp;
+    Ki = newKi;
+    Kd = newKd;
     pid.SetTunings(Kp, Ki, Kd);
     Serial.printf("🎛️ PID Tunings: Kp=%.2f Ki=%.2f Kd=%.2f\n", Kp, Ki, Kd);
     request->send(200, "text/plain", "OK");
