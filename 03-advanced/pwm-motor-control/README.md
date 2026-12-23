@@ -12,7 +12,7 @@ Drives one DC motor through an L298N H-bridge from a slider on a web page.
 - The slider keeps its speed while the page is open and visible. Switching to another tab or app stops the motor
 - After a stop, whatever caused it, nothing starts again by itself. A start that was delayed on the network and arrives after the stop is refused
 - One page drives at a time. Every page can stop the motor
-- The page shows the speed the board reports. It says so when STOP has not reached the board, and keeps trying
+- The page says so when STOP has not reached the board, and keeps trying. A start that the board has not confirmed within a second is dropped, so the motor does not start later when the network returns
 - STOP lets the motor turn freely. BRAKE brakes at full strength until the next command
 
 ## Parts and wiring
@@ -25,6 +25,8 @@ Drives one DC motor through an L298N H-bridge from a slider on a web page.
 | Motor supply | Its own supply that suits the motor          |
 | GND          | Motor supply ground and ESP32 ground, joined |
 
+10 kOhm from GPIO 25 to GND keeps the motor off while the board starts or is being flashed. Without it a motor may turn for a moment, or for the whole time of flashing, so switch the motor supply off before you flash.
+
 ## Set up
 
 1. Set `ssid` and `password` in `src/main.cpp`.
@@ -36,7 +38,9 @@ pio run -t upload       # flash
 pio device monitor      # serial output at 115200 baud, shows the address of the page
 ```
 
-Web requests: `/motor?speed=100` (runs for one second, repeat it to go on), `/motor?speed=0`, `/motor?speed=0&brake=1`, `/status`.
+Web requests: `/motor?speed=0`, `/motor?speed=0&brake=1`, `/status` and `/motor?speed=100&stops=N`. A start runs for one second,
+repeat it to go on. `N` is the number `stops` from `/status`. It changes with every stop, and a start with an old number is refused, so
+STOP also holds against a script. Don't read the number again just to go on.
 
 ## Limits
 

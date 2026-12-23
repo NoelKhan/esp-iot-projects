@@ -13,7 +13,7 @@ Drives two DC motors through an L298N, L293D or TB6612 H-bridge, from a web page
 - The arrow buttons drive while you hold them. Letting go anywhere, a cancelled touch or a change of window stops the motors
 - After a stop, whatever caused it, nothing starts again by itself. A start that was delayed on the network and arrives after the stop is refused
 - One page drives at a time. Every page can stop the motors
-- The page says so when STOP has not reached the board, and keeps trying
+- The page says so when STOP has not reached the board, and keeps trying. A start that the board has not confirmed within a second is dropped, so the motors do not start later when the network returns
 - STOP lets the motors turn freely. BRAKE brakes at full strength until the next command
 - Serial commands work without Wi-Fi. **They end after 10 seconds**, because nothing repeats them. Change `SERIAL_RUN_MS` if you need longer
 
@@ -28,6 +28,8 @@ Drives two DC motors through an L298N, L293D or TB6612 H-bridge, from a web page
 These pins are for a classic ESP32. An ESP32-S3 has no GPIO 25 and uses 26 and 27 for its flash, and an ESP8266 has none of the
 three: choose other pins there. GPIO 12 is a boot strapping pin and must be low at reset.
 
+10 kOhm from GPIO 25 to GND and from GPIO 14 to GND keeps the motors off while the board starts or is being flashed. Without them a motor may turn for a moment, or for the whole time of flashing, so switch the motor supply off before you flash.
+
 ## Set up
 
 1. Set `WIFI_SSID` and `WIFI_PASSWORD` in `src/main.cpp`.
@@ -41,8 +43,9 @@ pio device monitor      # serial output at 115200 baud
 
 Serial commands: `stop`, `brake`, `a:100`, `b:-50`, `forward`, `reverse`, `left`, `right`.
 
-Web requests: `/api/drive?a=100&b=-50` (runs for one second, repeat it to go on), `/api/move?dir=stop`, `/api/move?dir=brake`,
-`/api/status`. Older scripts that call `/api/motor`, or `/api/move` with a direction, no longer drive the motors.
+Web requests: `/api/move?dir=stop`, `/api/move?dir=brake`, `/api/status` and `/api/drive?a=100&b=-50&stops=N`. A drive request runs
+for one second, repeat it to go on. `N` is the number `stops` from `/api/status`. It changes with every stop, and a request with an
+old number is refused, so STOP also holds against a script. Don't read the number again just to go on. Older scripts that call `/api/motor`, or `/api/move` with a direction, no longer drive the motors.
 
 ## Limits
 

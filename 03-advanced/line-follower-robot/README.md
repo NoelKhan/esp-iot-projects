@@ -10,7 +10,7 @@ Nothing has been run on a real board or robot.
 
 - **The robot does not drive by itself after power-on.** Press the button or type `start` in the serial monitor. The wheels turn at once
 - It starts only when the sensors see a line. Otherwise it says so and stays where it is
-- The button stops it too, and so does `stop` in the serial monitor. After any stop the button does nothing for one second, so a second hurried press does not start it again
+- The first touch of the button stops it too, and so does `stop` in the serial monitor. After any stop the button does nothing for one second, so a second hurried press does not start it again
 - **Both motors stop after half a second without a line** and stay off until you start it again, also when the line comes back into view. Until then it keeps steering the way it last did, so short gaps are bridged
 - All three sensors on the line at once count as a crossing: it goes straight on. After half a second that is no line either, and it stops. With a black line, a robot that is lifted or hangs over a table edge often looks like this
 - A button that is held down or stuck at power-on does not start the robot

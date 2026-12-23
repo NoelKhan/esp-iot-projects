@@ -98,6 +98,8 @@ let stopping = null;   // '' or '&brake=1' until the board has confirmed the sto
 let stops = null;      // the stop number of the board, sent with each start
 let number = 0;        // rises with each request, so the board can ignore older ones
 let driving = null;    // the request on its way. Only one at a time
+let confirmed = 0;     // when the start was pressed, or the board last confirmed it
+let actions = 0;       // rises with each press, to spot a status answer that is older
 
 const el = id => document.getElementById(id);
 function say(text) { el('message').textContent = text; }
@@ -121,17 +123,32 @@ async function ask(url, ms, control = new AbortController()) {
 function updateMotor(value) {
   const speed = parseInt(value);
   if (speed === 0) return stop();
+  if (!wanted) confirmed = Date.now();
+  actions++;
   wanted = speed;
   show(speed);
   pump();
 }
 
+// A start that the board has not confirmed for a second is dropped. Otherwise the motor could start
+// minutes later, when the network returns and nobody expects it
+function giveUp() {
+  wanted = 0;
+  if (driving) driving.abort();
+  show(0);
+  say('⚠️ No answer from the board. The motor stops by itself after one second. Move the slider again to start');
+}
+
 async function pump() {
+  if (wanted && Date.now() - confirmed > 1000) giveUp();
   if (!wanted || stopping !== null || driving || stops === null) return;
-  const sent = wanted, control = driving = new AbortController();
+  const sent = wanted, sentAt = Date.now(), control = driving = new AbortController();
   try {
     const d = await ask('/motor?speed=' + sent + '&stops=' + stops + '&page=' + pageId + '&n=' + (++number), 400, control);
-    if (wanted && d.code === 200) say('');
+    if (wanted && d.code === 200) {
+      confirmed = sentAt;
+      say('');
+    }
     if (wanted && d.code !== 200) {
       wanted = 0;
       stops = d.stops;
@@ -139,13 +156,14 @@ async function pump() {
       say('⚠️ ' + d.error);
     }
   } catch (e) {
-    if (wanted) say('⚠️ No answer from the board. The motor stops by itself after one second');
+    if (wanted) say('⚠️ No answer from the board, trying again');
   }
   driving = null;
   if (wanted && wanted !== sent) pump();
 }
 
 function stop(brake = '') {
+  actions++;
   wanted = 0;
   if (driving) driving.abort();
   stopping = brake;
@@ -156,7 +174,7 @@ function stop(brake = '') {
 async function sendStop() {
   const kind = stopping;
   try {
-    const d = await ask('/motor?speed=0' + kind, 1000);
+    const d = await ask('/motor?speed=0' + kind + '&page=' + pageId + '&n=' + (++number), 1000);
     if (stopping !== kind || d.code !== 200) return;
     stopping = null;
     stops = d.stops;
@@ -168,14 +186,17 @@ async function sendStop() {
 }
 
 async function refresh() {
+  const before = actions;
   try {
     const d = await ask('/status', 900);
-    if (wanted || stopping !== null) return;
+    if (stops === null) stops = d.stops;
+    if (wanted) pump();
+    if (wanted || stopping !== null || before !== actions) return;
     stops = d.stops;
     show(d.speed);
     if (el('message').textContent === LOST) say('');
   } catch (e) {
-    if (!wanted && stopping === null) say(LOST);
+    if (!wanted && stopping === null && !el('message').textContent) say(LOST);
   }
 }
 
@@ -186,8 +207,8 @@ let ticks = 0;
 setInterval(() => {
   ticks++;
   if (stopping !== null) sendStop();
-  else if (wanted && stops !== null) pump();
-  else if (ticks % 4 === 0) refresh();
+  else if (wanted) pump();
+  if ((stops === null && wanted) || (!wanted && stopping === null && ticks % 4 === 0)) refresh();
 }, 250);
 refresh();
 </script></body></html>
@@ -213,7 +234,7 @@ bool readParam(AsyncWebServerRequest* request, const char* name, long min, long 
 }
 
 void sendStatus(AsyncWebServerRequest* request, int code, const char* error) {
-  char json[160];
+  char json[200];
   snprintf(json, sizeof(json), "{\"speed\":%d,\"stops\":%ld,\"error\":\"%s\"}", motorSpeed.load(), stopNumber(), error);
   request->send(code, "application/json", json);
 }
@@ -227,15 +248,21 @@ uint32_t packRequest(uint32_t count, uint32_t stops, int speed) {
 // speed=0 always stops, with brake=1 it brakes. Any other speed runs the motor for RUN_MS
 void handleMotor(AsyncWebServerRequest* request) {
   static uint32_t count = 0;
-  static long ownerPage = 0, lastNumber = 0;
+  static long ownerPage = 0, lastNumber = 0, stopPage = 0, lastStop = 0;
   const long NONE = -1000;
-  long speed = NONE, brake = 0, stops = stopNumber(), page = 0, number = 0;
+  long speed = NONE, brake = 0, stops = NONE, page = 0, number = 0;
   if (!readParam(request, "speed", -255, 255, speed) || speed == NONE || !readParam(request, "brake", 0, 1, brake) ||
       (brake && speed != 0) || !readParam(request, "stops", 0, 2000000000, stops) ||
+      (stops == NONE && speed != 0) ||
       !readParam(request, "page", 0, 2000000000, page) || !readParam(request, "n", 0, 2000000000, number)) {
-    sendStatus(request, 400, "Needs speed from -255 to 255. brake=1 only with speed=0");
+    sendStatus(request, 400, "Needs speed from -255 to 255, and stops from /status to start. brake=1 only with speed=0");
   } else if (speed == 0) {
-    brakeWanted = brake == 1;
+    // An older request from the same page still stops, but it does not release a newer BRAKE
+    if (page == 0 || page != stopPage || number > lastStop) {
+      brakeWanted = brake == 1;
+      stopPage = page;
+      lastStop = number;
+    }
     webStops = webStops + 1;
     sendStatus(request, 200, "");
   } else if (stops != stopNumber()) {

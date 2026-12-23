@@ -262,6 +262,8 @@ const char index_html[] PROGMEM = R"rawliteral(
     let stops = null;      // the stop number of the board, sent with each start
     let number = 0;        // rises with each request, so the board can ignore older ones
     let driving = null;    // the request on its way. Only one at a time
+    let confirmed = 0;     // when the start was pressed, or the board last confirmed it
+    let actions = 0;       // rises with each press, to spot a status answer that is older
     
     const el = id => document.getElementById(id);
     function say(text) { el('message').textContent = text; }
@@ -285,17 +287,33 @@ const char index_html[] PROGMEM = R"rawliteral(
     }
     
     function drive(speeds) {
+      if (!wanted) confirmed = Date.now();
+      actions++;
       wanted = speeds;
       show(speeds);
       pump();
     }
     
+    // A start that the board has not confirmed for a second is dropped. Otherwise the motors could start
+    // minutes later, when the network returns and nobody expects it
+    function giveUp() {
+      wanted = null;
+      held = false;
+      if (driving) driving.abort();
+      show([0, 0]);
+      say('⚠️ No answer from the board. The motors stop by themselves after one second. Press again to start');
+    }
+    
     async function pump() {
+      if (wanted && Date.now() - confirmed > 1000) giveUp();
       if (!wanted || stopping || driving || stops === null) return;
-      const sent = wanted, control = driving = new AbortController();
+      const sent = wanted, sentAt = Date.now(), control = driving = new AbortController();
       try {
         const d = await ask('/api/drive?a=' + sent[0] + '&b=' + sent[1] + '&stops=' + stops + '&page=' + pageId + '&n=' + (++number), 400, control);
-        if (wanted && d.code === 200) say('');
+        if (wanted && d.code === 200) {
+          confirmed = sentAt;
+          say('');
+        }
         if (wanted && d.code !== 200) {
           wanted = null;
           held = false;
@@ -304,13 +322,14 @@ const char index_html[] PROGMEM = R"rawliteral(
           say('⚠️ ' + d.error);
         }
       } catch (e) {
-        if (wanted) say('⚠️ No answer from the board. The motors stop by themselves after one second');
+        if (wanted) say('⚠️ No answer from the board, trying again');
       }
       driving = null;
       if (wanted && wanted !== sent) pump();
     }
     
     function stop(kind) {
+      actions++;
       wanted = null;
       held = false;
       if (driving) driving.abort();
@@ -322,7 +341,7 @@ const char index_html[] PROGMEM = R"rawliteral(
     async function sendStop() {
       const kind = stopping;
       try {
-        const d = await ask('/api/move?dir=' + kind, 1000);
+        const d = await ask('/api/move?dir=' + kind + '&page=' + pageId + '&n=' + (++number), 1000);
         if (stopping !== kind || d.code !== 200) return;
         stopping = '';
         stops = d.stops;
@@ -342,14 +361,17 @@ const char index_html[] PROGMEM = R"rawliteral(
     }
     
     async function refresh() {
+      const before = actions;
       try {
         const d = await ask('/api/status', 900);
-        if (wanted || stopping) return;
+        if (stops === null) stops = d.stops;
+        if (wanted) pump();
+        if (wanted || stopping || before !== actions) return;
         stops = d.stops;
         show([d.speedA, d.speedB]);
         if (el('message').textContent === LOST) say('');
       } catch (e) {
-        if (!wanted && !stopping) say(LOST);
+        if (!wanted && !stopping && !el('message').textContent) say(LOST);
       }
     }
     
@@ -373,8 +395,8 @@ const char index_html[] PROGMEM = R"rawliteral(
     setInterval(() => {
       ticks++;
       if (stopping) sendStop();
-      else if (wanted && stops !== null) pump();
-      else if (ticks % 4 === 0) refresh();
+      else if (wanted) pump();
+      if ((stops === null && wanted) || (!wanted && !stopping && ticks % 4 === 0)) refresh();
     }, 250);
     refresh();
   </script>
@@ -424,11 +446,11 @@ void handleDrive(AsyncWebServerRequest* request) {
   static uint32_t count = 0;
   static long ownerPage = 0, lastNumber = 0;
   const long NONE = -1000;
-  long a = NONE, b = NONE, stops = stopNumber(), page = 0, number = 0;
+  long a = NONE, b = NONE, stops = NONE, page = 0, number = 0;
   if (!readParam(request, "a", -255, 255, a) || !readParam(request, "b", -255, 255, b) || a == NONE || b == NONE ||
-      !readParam(request, "stops", 0, 2000000000, stops) || !readParam(request, "page", 0, 2000000000, page) ||
+      !readParam(request, "stops", 0, 2000000000, stops) || stops == NONE || !readParam(request, "page", 0, 2000000000, page) ||
       !readParam(request, "n", 0, 2000000000, number)) {
-    sendStatus(request, 400, "Needs a and b from -255 to 255");
+    sendStatus(request, 400, "Needs a and b from -255 to 255, and stops from /api/status");
   } else if (stops != stopNumber()) {
     sendStatus(request, 409, "The motors were stopped. Start them again");
   } else if (webRunning && page != ownerPage) {
@@ -449,7 +471,16 @@ void handleMove(AsyncWebServerRequest* request) {
     sendStatus(request, 400, "dir must be stop or brake. To drive, use /api/drive");
     return;
   }
-  brakeWanted = dir == "brake";
+  // An older request from the same page still stops, but it does not release a newer BRAKE
+  static long stopPage = 0, lastStop = 0;
+  long page = 0, number = 0;
+  readParam(request, "page", 0, 2000000000, page);
+  readParam(request, "n", 0, 2000000000, number);
+  if (page == 0 || page != stopPage || number > lastStop) {
+    brakeWanted = dir == "brake";
+    stopPage = page;
+    lastStop = number;
+  }
   webStops = webStops + 1;
   sendStatus(request, 200, nullptr);
 }

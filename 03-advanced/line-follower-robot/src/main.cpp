@@ -176,13 +176,17 @@ void readButton() {
     buttonReading = down;
     buttonChanged = millis();
   }
+  if (driving && down && !buttonDown) {
+    // The first touch stops. Only a start has to wait for a steady button
+    buttonDown = true;
+    stopDriving("button");
+    return;
+  }
   if (down == buttonDown || millis() - buttonChanged < DEBOUNCE_MS) return;
   
   buttonDown = down;
   if (!down) return;
-  if (driving) {
-    stopDriving("button");
-  } else if (millis() - stoppedAt < RESTART_WAIT_MS) {
+  if (millis() - stoppedAt < RESTART_WAIT_MS) {
     // Most likely meant as a stop too
     Serial.println("⏳ Only just stopped, press again to start");
   } else {
