@@ -69,8 +69,10 @@ unsigned long lastTempRead = 0;
 
 // Web requests run on another task, so they only leave a request here and loop() carries it out.
 // Otherwise a Stop could land in the middle of the control code and be undone by it.
-enum Request { NONE, START_PID, START_TUNE, STOP };
+// Stop has its own flag, so no later request can replace it.
+enum Request { NONE, START_PID, START_TUNE };
 std::atomic<int> pendingRequest{NONE};
+std::atomic<bool> stopRequested{false};
 std::atomic<bool> gainsChanged{false};
 
 // Data logging
@@ -202,7 +204,15 @@ void completeAutoTune() {
 
 // ============ REQUESTS FROM THE WEB PAGE ============
 void handleRequest() {
-  if (gainsChanged.exchange(false)) {
+  // Each flag is cleared before it is acted on, so a repeat that arrives meanwhile is not lost
+  if (stopRequested) {
+    stopRequested = false;
+    stopAll();
+    Serial.println("🔄 PID and auto-tune: OFF");
+  }
+  
+  if (gainsChanged) {
+    gainsChanged = false;
     pid.SetTunings(Kp, Ki, Kd);
     if (pidEnabled && !autoTuning) {
       // Start the integral again from 0. With ki at 0 the old value would stay, and keep the heater on.
@@ -212,7 +222,9 @@ void handleRequest() {
     }
   }
   
-  switch (pendingRequest.exchange(NONE)) {
+  int wanted = pendingRequest;
+  pendingRequest = NONE;
+  switch (wanted) {
     case START_PID:
       if (autoTuning) break;  // auto-tune starts PID itself when it finishes
       pid.SetMode(AUTOMATIC);
@@ -221,10 +233,6 @@ void handleRequest() {
       break;
     case START_TUNE:
       startAutoTune();
-      break;
-    case STOP:
-      stopAll();
-      Serial.println("🔄 PID and auto-tune: OFF");
       break;
   }
 }
@@ -517,7 +525,8 @@ void setup() {
       if (request->getParam("enable")->value() == "true") {
         pendingRequest = START_PID;
       } else {
-        pendingRequest = STOP;
+        pendingRequest = NONE;
+        stopRequested = true;
         setHeaterPower(0);  // at once, while loop() may still be waiting for the sensor
       }
     }
