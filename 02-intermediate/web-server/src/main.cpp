@@ -25,12 +25,24 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 #define LED_PIN 2
 #define RELAY_PIN 5
 
+// Many relay modules switch on when the pin is LOW. Set this to true for such a module.
+#define RELAY_ACTIVE_LOW false
+
 // ============ WEB SERVER ============
 AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
 
 bool ledState = false;
 bool relayState = false;
+
+int relayLevel(bool on) {
+  return on != RELAY_ACTIVE_LOW ? HIGH : LOW;
+}
+
+void setRelay(bool on) {
+  relayState = on;
+  digitalWrite(RELAY_PIN, relayLevel(on));
+}
 
 // ============ HTML PAGE ============
 const char index_html[] PROGMEM = R"rawliteral(
@@ -149,8 +161,7 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
       ledState = (action == "on");
       digitalWrite(LED_PIN, ledState);
     } else if (device == "relay") {
-      relayState = (action == "on");
-      digitalWrite(RELAY_PIN, relayState);
+      setRelay(action == "on");  // Anything but "on" switches it off
     }
     
     // Broadcast state to all clients
@@ -196,10 +207,14 @@ void broadcastStatus() {
 
 // ============ SETUP ============
 void setup() {
+  // Relay off first. The level is set before the pin becomes an output, so the relay does not click on.
+  digitalWrite(RELAY_PIN, relayLevel(false));
+  pinMode(RELAY_PIN, OUTPUT);
+  setRelay(false);
+  
   Serial.begin(115200);
   
   pinMode(LED_PIN, OUTPUT);
-  pinMode(RELAY_PIN, OUTPUT);
   
   // Connect WiFi
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
