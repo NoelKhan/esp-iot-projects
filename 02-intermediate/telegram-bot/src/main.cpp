@@ -217,7 +217,7 @@ bool skipUnreadableMessage() {
     // It may have been a /relay_off, for example sent as a reply to a long message. So switch off and say so.
     // The sender comes before the text, so it is in the part that was read.
     int from = answer.indexOf("\"from\":{\"id\":");
-    String userId = from < 0 ? String("") : String(answer.substring(from + 13).toInt());
+    String userId = from < 0 ? String("") : answer.substring(from + 13, answer.indexOf(",", from));
     if (isAuthorized(userId)) {
       setRelay(false);
       bot.sendMessage(userId, "⚠️ Your message was too long to read, so the relay is now OFF. "
