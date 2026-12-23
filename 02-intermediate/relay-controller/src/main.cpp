@@ -52,7 +52,7 @@ struct RelayTimer {
 // Only loop() switches relays. The web task leaves the latest request for each relay here.
 const int NO_REQUEST = -1, REQUEST_OFF = 0, REQUEST_ON = MAX_TIMER_SECONDS + 1;  // 1 to MAX_TIMER_SECONDS: on with a timer
 std::atomic<int> requests[NUM_RELAYS];
-std::atomic<uint32_t> offs[NUM_RELAYS];  // an ON sent before the last OFF is out of date
+std::atomic<uint32_t> offs[NUM_RELAYS];  // an ON sent before the last OFF is out of date. Random at boot
 
 // ============ RELAY CONTROL ============
 int relayLevel(bool on) {
@@ -80,9 +80,14 @@ void relayOn(int index, int seconds) {
   else Serial.printf("⚡ %s: ON\n", relayNames[index]);
 }
 
+// For the serial monitor
 void setRelay(int index, bool state) {
-  if (state) relayOn(index, 0);
-  else relayOff(index);
+  if (state) {
+    relayOn(index, 0);
+  } else {
+    offs[index]++;
+    relayOff(index);
+  }
 }
 
 void setAllRelays(bool state) {
@@ -96,6 +101,7 @@ void checkTimers() {
   for (int i = 0; i < NUM_RELAYS; i++) {
     if (timers[i].enabled && millis() - timers[i].startTime >= timers[i].duration) {
       Serial.printf("⏱️ Timer expired: %s\n", relayNames[i]);
+      offs[i]++;
       relayOff(i);
     }
   }
@@ -137,6 +143,7 @@ const char index_html[] PROGMEM = R"rawliteral(
     .master-controls button { padding: 15px; border: none; border-radius: 10px; font-size: 1em; cursor: pointer; }
     .all-on { background: #27ae60; color: white; }
     .all-off { background: #e74c3c; color: white; }
+    #note { color: #f39c12; font-weight: bold; text-align: center; margin-bottom: 15px; }
   </style>
 </head>
 <body>
@@ -148,6 +155,7 @@ const char index_html[] PROGMEM = R"rawliteral(
       <button class="all-on" onclick="setAll(true)">All ON</button>
       <button class="all-off" onclick="setAll(false)">All OFF</button>
     </div>
+    <div id="note"></div>
     <div id="relays"></div>
   </div>
   
@@ -177,12 +185,27 @@ const char index_html[] PROGMEM = R"rawliteral(
     
     // What the page shows now. A tap asks for the opposite, never for "toggle": if a timer has just
     // switched the relay off, a late tap on "Turn OFF" must not switch it on again.
-    let states = [], offs = [];
+    let states = [], offs = [], poll = null;
+    
+    // Gives up after 3 s, so a board that says nothing counts as an error
+    function ask(url, controller = new AbortController()) {
+      const timer = setTimeout(() => controller.abort(), 3000);
+      return fetch(url, { signal: controller.signal })
+        .then(r => r.text().then(text => ({ ok: r.ok, text })))
+        .finally(() => clearTimeout(timer));
+    }
+    
+    // One status request at a time. Its answer is dropped when a button was pressed meanwhile.
+    function cancelPoll() {
+      if (poll) poll.abort();
+      poll = null;
+    }
     
     function request(url, off) {
-      return fetch(url)
-        .then(r => r.text().then(t => { if (!r.ok) alert(t); update(); }))
-        .catch(() => alert(off ? 'OFF DID NOT REACH THE BOARD. The relay may still be on.' : 'No answer from the board.'));
+      cancelPoll();
+      return ask(url)
+        .then(r => { if (!r.ok) alert(r.text); cancelPoll(); update(); })
+        .catch(() => alert(off ? 'NO ANSWER TO OFF. The relay may still be on.' : 'No answer from the board. The relay may still switch on.'));
     }
     
     function setRelay(index, on) {
@@ -204,9 +227,13 @@ const char index_html[] PROGMEM = R"rawliteral(
     }
     
     function update() {
-      fetch('/api/status')
-        .then(r => r.json())
-        .then(d => {
+      if (poll) return;
+      const mine = poll = new AbortController();
+      ask('/api/status', mine)
+        .then(r => {
+          if (poll !== mine) return;
+          const d = JSON.parse(r.text);
+          document.getElementById('note').textContent = '';
           states = d.states;
           offs = d.offs;
           for (let i = 0; i < NUM_RELAYS; i++) {
@@ -223,7 +250,19 @@ const char index_html[] PROGMEM = R"rawliteral(
               document.getElementById('timerInfo' + i).textContent = '';
             }
           }
-        });
+        })
+        .catch(() => { if (poll === mine) showUnknown(); })
+        .finally(() => { if (poll === mine) poll = null; });
+    }
+    
+    // The buttons keep asking for what they say, so Turn OFF and All OFF can still be tried
+    function showUnknown() {
+      document.getElementById('note').textContent = 'No answer from the board. The buttons show old values.';
+      for (let i = 0; i < NUM_RELAYS; i++) {
+        document.getElementById('status' + i).textContent = '?';
+        document.getElementById('status' + i).className = 'relay-status status-off';
+        document.getElementById('timerInfo' + i).textContent = '';
+      }
     }
     
     init();
@@ -253,9 +292,12 @@ int numberParam(AsyncWebServerRequest *request, const char* name, int max) {
 void askRelay(AsyncWebServerRequest *request, int index, int wanted) {
   if (wanted == REQUEST_OFF) {
     offs[index]++;
-  } else if (request->hasParam("offs") && request->getParam("offs")->value() != String(offs[index].load())) {
+  } else if (!request->hasParam("offs")) {
+    request->send(400, "text/plain", "Add &offs= with this relay's number from offs in /api/status");
+    return;
+  } else if (request->getParam("offs")->value() != String(offs[index].load())) {
     // The page sends the OFF count it last saw, so an ON delayed on the network cannot undo an OFF
-    request->send(409, "text/plain", "The relay was switched off after this request was sent. Try again.");
+    request->send(409, "text/plain", "The relay was switched off, or the board restarted, after this request was sent. Try again.");
     return;
   }
   requests[index] = wanted;
@@ -285,6 +327,9 @@ void setup() {
   // Connect in the background: timers and serial commands work without Wi-Fi
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   
+  // Not 0, so that an ON sent before a restart is out of date too
+  for (int i = 0; i < NUM_RELAYS; i++) offs[i] = random(1, 1000000000);
+  
   // Web routes
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
     request->send(200, "text/html", index_html);
@@ -298,14 +343,13 @@ void setup() {
   });
   
   server.on("/api/all", HTTP_GET, [](AsyncWebServerRequest *request){
-    int state = numberParam(request, "state", 1);
-    if (state < 0) {
-      request->send(400, "text/plain", "Needs state 0 or 1");
+    if (numberParam(request, "state", 0) != 0) {
+      request->send(400, "text/plain", "Only state=0. Switch relays on one by one with /api/set");
       return;
     }
     for (int i = 0; i < NUM_RELAYS; i++) {
-      if (!state) offs[i]++;
-      requests[i] = state ? REQUEST_ON : REQUEST_OFF;
+      offs[i]++;
+      requests[i] = REQUEST_OFF;
     }
     request->send(200, "text/plain", "OK");
   });

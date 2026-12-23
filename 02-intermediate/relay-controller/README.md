@@ -11,7 +11,8 @@ Switches four relays (Light, Fan, Heater, Pump) from a web page or the serial mo
 - The buttons ask for "on" or "off", never "toggle", so a late tap on Turn OFF cannot switch a relay back on. Older scripts that call `/api/toggle` get a 404
 - Switching a relay by hand cancels its timer
 - **The Heater switches off after 2 hours and the Pump after 30 minutes at the latest**, also when you did not set a timer. Change `maxOnSeconds` to suit your loads. Light and Fan have no limit
-- An "on" that was delayed on the network and arrives after a newer "off" is refused
+- An "on" that was delayed on the network and arrives after a newer "off" is refused. An "off" from the page, the serial monitor or a timer counts, and so does a restart of the board
+- The page gives up on a request after 3 seconds. When the board does not answer, it shows `?` for every relay and a warning, and it says so when an "off" got no answer
 - Relay numbers and times that are not whole numbers in range are refused and change nothing
 - Timers and serial commands keep working without Wi-Fi
 
@@ -41,7 +42,9 @@ pio device monitor      # serial output at 115200 baud
 
 Serial commands: `1 on`, `1 off` (1 to 4), `all on`, `all off`.
 
-Web requests: `/api/set?index=0&state=1`, `/api/timer?index=2&seconds=600`, `/api/all?state=0`, `/api/status`. The index runs from 0 to 3.
+Web requests that switch off or only read: `/api/set?index=0&state=0`, `/api/all?state=0`, `/api/status`. The index runs from 0 to 3.
+
+Web requests that switch on: `/api/set?index=0&state=1&offs=N`, `/api/timer?index=2&seconds=600&offs=N`. For N, ask `/api/status` first and copy the number of that relay from the list `"offs"` (the first is index 0). It changes every time the relay is switched off and with every restart. Without it the request is refused with error 400, with an old number with error 409. There is no request that switches all relays on: `/api/all?state=1` is refused.
 
 ## Limits
 

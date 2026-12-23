@@ -9,6 +9,7 @@
 #include <max6675.h>
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
+#include <algorithm>
 #include <atomic>
 
 const char* ssid = "YOUR_WIFI_SSID";
@@ -28,9 +29,10 @@ MAX6675 thermocouple(THERMO_CLK, THERMO_CS, THERMO_DO);
 const float MAX_TARGET = 300;                      // C, higher targets are refused
 const float CUTOFF = MAX_TARGET + 25;              // C, heater off above this
 const float MIN_VALID = 1, MAX_VALID = 1000;       // C, a dead MAX6675 board reads exactly 0
-const int MAX_BAD_READINGS = 5;                    // one a second, then heating is cancelled
-const unsigned long STALL_MS = 5 * 60 * 1000UL;    // full power this long must bring at least...
-const float STALL_RISE = 2;                        // ...this many degrees, or the sensor has come off
+const int MAX_BAD_READINGS = 5;                    // in the last minute, then heating is cancelled
+const float STALL_SECONDS = 5 * 60;                // full power this long (half power: twice as long) must bring...
+const float STALL_RISE = 2;                        // ...at least this many degrees, or the sensor has come off
+const float STALL_BAND = 5;                        // C, closer to the target than this only full power counts
 const unsigned long WIFI_LOST_MS = 60 * 1000UL;    // without Wi-Fi, Stop cannot reach the board
 
 // PID variables
@@ -52,13 +54,15 @@ int historyIndex = 0;
 // Only loop() switches the heater. The web task leaves the latest request here.
 const float NO_REQUEST = -2, STOP_REQUEST = -1;    // anything above 0 is a new target
 std::atomic<float> request{NO_REQUEST};
-std::atomic<uint32_t> stops{0};                    // a target sent before the last Stop is out of date
+std::atomic<uint32_t> stops{0};                    // a target sent before the last Stop is out of date. Random at boot
 bool heating = false;                              // off at power-on, and after Stop or any fault
 bool sensorOk = false;
 bool pidReady = false;
-int badReadings = 0;
-float stallTemp = 0;
-unsigned long stallSince = 0;
+uint64_t badReadings = 0;                          // the last 60 readings, one bit each, 1 = bad
+float lastTemps[5];                                // the no-rise check uses the middle one, so odd readings do not count
+int lastTempsIndex = 0;
+float stallTemp = 0;                               // lowest temperature since the last real rise
+float stallPower = 0;                              // heat since then, in seconds of full power
 const char* offReason = "not started";
 
 const char html[] PROGMEM = R"rawliteral(
@@ -95,10 +99,21 @@ canvas{max-width:100%;margin:20px 0;border:1px solid #333}
 <div><strong>Output:</strong> <span id="output">0</span>%</div>
 <script>
 const ctx=document.getElementById('chart').getContext('2d');
-let temps=[],stops='';
+let temps=[],stops='',poll=null;
 function note(t){document.getElementById('note').textContent=t;}
+// Gives up after 3 s, so a board that says nothing counts as an error
+function ask(url,c=new AbortController()){
+  let timer=setTimeout(()=>c.abort(),3000);
+  return fetch(url,{signal:c.signal}).then(r=>r.text().then(t=>({ok:r.ok,text:t}))).finally(()=>clearTimeout(timer));
+}
+// One status request at a time. Its answer is dropped when a button was pressed meanwhile.
+function cancelPoll(){if(poll) poll.abort();poll=null;}
 function update(){
-  fetch('/data').then(r=>r.json()).then(d=>{
+  if(poll) return;
+  let mine=poll=new AbortController();
+  ask('/data',mine).then(r=>{
+    if(poll!==mine) return;
+    let d=JSON.parse(r.text);
     stops=d.stops;
     document.getElementById('temp').textContent=d.temp===null?'no sensor':d.temp.toFixed(1)+'°C';
     document.getElementById('target').textContent=d.heating?d.setpoint.toFixed(1)+'°C':'off';
@@ -107,7 +122,8 @@ function update(){
     if(d.temp!==null) temps.push(d.temp);
     if(temps.length>100) temps.shift();
     drawChart();
-  }).catch(()=>note('No answer from the board. The values shown are old.'));
+  }).catch(()=>{if(poll===mine) note('No answer from the board. The values shown are old.');})
+    .finally(()=>{if(poll===mine) poll=null;});
 }
 function drawChart(){
   ctx.fillStyle='#0a0a0a';
@@ -125,12 +141,13 @@ function drawChart(){
 }
 function setTarget(){
   let val=document.getElementById('setpoint').value;
-  fetch('/set?temp='+encodeURIComponent(val)+'&stops='+stops).then(r=>r.ok?0:r.text().then(t=>alert(t)))
-    .catch(()=>alert('The target did not reach the board.'));
+  ask('/set?temp='+encodeURIComponent(val)+'&stops='+stops).then(r=>{if(!r.ok) alert(r.text);})
+    .catch(()=>alert('No answer from the board. The heater may still start. Press Stop if you do not want that.'));
 }
 function stop(){
-  fetch('/stop').then(r=>{if(!r.ok) throw 0; return r.text();}).then(t=>{stops=t;})
-    .catch(()=>alert('STOP DID NOT REACH THE BOARD. Switch the heater off at its plug.'));
+  cancelPoll();
+  ask('/stop').then(r=>{if(!r.ok) throw 0; stops=r.text; cancelPoll(); update();})
+    .catch(()=>alert('NO ANSWER TO STOP. The heater may still be on. Switch it off at its plug.'));
 }
 setInterval(update,1000);
 update();
@@ -150,13 +167,20 @@ void heaterOff(const char* reason) {
   Serial.printf("🛑 Heater off: %s\n", reason);
 }
 
+// Also refuses a target that is still on its way, as Stop does
+void heaterFault(const char* reason) {
+  stops++;
+  heaterOff(reason);
+}
+
 void heaterStart(float target) {
   Setpoint = target;
   if (!heating) pidReady = false;
   heating = true;
   badReadings = 0;
   stallTemp = Input;
-  stallSince = millis();
+  for (float& t : lastTemps) t = Input;
+  stallPower = 0;
   Serial.printf("🎯 Target: %.1f°C\n", target);
 }
 
@@ -209,8 +233,12 @@ void setup() {
       return;
     }
     // The page sends the Stop count it last saw, so a target delayed on the network cannot undo a Stop.
-    if (r->hasParam("stops") && r->getParam("stops")->value() != String(stops.load())) {
-      r->send(409, "text/plain", "Stop was pressed after this target was sent. Set it again.");
+    if (!r->hasParam("stops")) {
+      r->send(400, "text/plain", "Add &stops= with the number called stops in /data");
+      return;
+    }
+    if (r->getParam("stops")->value() != String(stops.load())) {
+      r->send(409, "text/plain", "Stop was pressed, or the board restarted, after this target was sent. Set it again.");
       return;
     }
     request = target;
@@ -223,6 +251,7 @@ void setup() {
     r->send(200, "text/plain", String(stops.load()));
   });
   
+  stops = random(1, 1000000000);  // a target sent before a restart is out of date too
   server.begin();
   Serial.println("📱 Dashboard: http://" + WiFi.localIP().toString());
   Serial.println("✅ PID ready\n");
@@ -236,13 +265,14 @@ void controlStep() {
   float celsius = thermocouple.readCelsius();
   sensorOk = !isnan(celsius) && celsius >= MIN_VALID && celsius <= MAX_VALID;
   if (sensorOk) Input = celsius;
+  badReadings = (badReadings << 1 | !sensorOk) & ((1ULL << 60) - 1);
   
   if (!heating) {
     setHeater(0);
     return;
   }
   if (millis() - lastWifi >= WIFI_LOST_MS) {
-    heaterOff("Wi-Fi lost");
+    heaterFault("Wi-Fi lost");
     return;
   }
   if (!sensorOk) {
@@ -250,12 +280,11 @@ void controlStep() {
     Output = 0;
     pidReady = false;
     Serial.println("❌ Thermocouple error!");
-    if (++badReadings >= MAX_BAD_READINGS) heaterOff("no valid temperature reading");
+    if (__builtin_popcountll(badReadings) >= MAX_BAD_READINGS) heaterFault("too many bad temperature readings");
     return;
   }
-  badReadings = 0;
   if (Input > CUTOFF) {
-    heaterOff("too hot");
+    heaterFault("too hot");
     return;
   }
   
@@ -269,13 +298,23 @@ void controlStep() {
   myPID.Compute();
   setHeater(Output);
   
-  // Full power that does not warm the sensor: it has come off, or the heater is broken
-  if (Output < 250 || Input >= stallTemp + STALL_RISE) {
-    stallTemp = Input;
-    stallSince = millis();
-  } else if (millis() - stallSince >= STALL_MS) {
-    heaterOff("full power did not raise the temperature");
-    return;
+  // Heat that does not warm the sensor: it has come off, or the heater is broken
+  lastTemps[lastTempsIndex] = Input;
+  lastTempsIndex = (lastTempsIndex + 1) % 5;
+  float sorted[5];
+  std::copy(lastTemps, lastTemps + 5, sorted);
+  std::sort(sorted, sorted + 5);
+  float middle = sorted[2];
+  if (middle < stallTemp) stallTemp = middle;  // cold food: measure the rise from the lowest point
+  if (middle >= Setpoint || middle >= stallTemp + STALL_RISE) {
+    stallTemp = middle;
+    stallPower = 0;
+  } else if (middle < Setpoint - STALL_BAND || Output >= 250) {
+    stallPower += Output / 255;
+    if (stallPower >= STALL_SECONDS) {
+      heaterFault("heating did not raise the temperature");
+      return;
+    }
   }
   
   // Store history
@@ -306,6 +345,8 @@ void loop() {
  * 3. Set Kp to 60% of oscillation value
  * 4. Increase Ki to remove steady-state error
  * 5. Increase Kd to reduce overshoot
+ * While Ki is 0 the temperature settles below the target. If that is more than 5 C below, the heater switches
+ * itself off after a while ("heating did not raise the temperature"). Set the target again to go on.
  * 
  * ZIEGLER-NICHOLS METHOD:
  * - Find Ku (ultimate gain) and Tu (period)
