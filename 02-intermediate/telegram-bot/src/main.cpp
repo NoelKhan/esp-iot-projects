@@ -8,6 +8,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <UniversalTelegramBot.h>
+#include <time.h>
 
 // ============ CONFIGURATION ============
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
@@ -22,6 +23,12 @@ const int numAuthorizedUsers = 1;
 #define LED_PIN 2
 #define RELAY_PIN 25
 #define SENSOR_PIN 34
+
+// Many relay modules switch on when the pin is LOW. Set this to true for such a module.
+#define RELAY_ACTIVE_LOW false
+
+// Telegram keeps messages for up to a day while the board is offline. An older /relay_on is not obeyed.
+const long MAX_COMMAND_AGE_S = 60;
 
 // ============ GLOBALS ============
 WiFiClientSecure client;
@@ -42,6 +49,28 @@ bool isAuthorized(String userId) {
     }
   }
   return false;
+}
+
+// ============ RELAY ============
+int relayLevel(bool on) {
+  return on != RELAY_ACTIVE_LOW ? HIGH : LOW;
+}
+
+void setRelay(bool on) {
+  relayState = on;
+  digitalWrite(RELAY_PIN, relayLevel(on));
+}
+
+// Returns an empty text if a message sent at this time may switch the relay on, otherwise the reason why not.
+String whyTooOld(const String& messageDate) {
+  long now = (long)time(nullptr);
+  if (now < 1700000000L) return "the board's clock is not set yet. Try again in a moment.";
+  long sent = messageDate.toInt();
+  long age = now - sent;
+  if (sent <= 0 || age > MAX_COMMAND_AGE_S || age < -MAX_COMMAND_AGE_S) {
+    return "that message is too old. Send /relay_on again if you still want it.";
+  }
+  return "";
 }
 
 // ============ BOT COMMANDS ============
@@ -102,13 +131,16 @@ void handleNewMessages(int numNewMessages) {
       bot.sendMessage(chat_id, "LED turned OFF", "");
       
     } else if (text == "/relay_on") {
-      relayState = true;
-      digitalWrite(RELAY_PIN, HIGH);
-      bot.sendMessage(chat_id, "⚡ Relay turned ON", "");
+      String problem = whyTooOld(bot.messages[i].date);
+      if (problem.length() > 0) {
+        bot.sendMessage(chat_id, "⚠️ Relay not turned on: " + problem, "");
+      } else {
+        setRelay(true);
+        bot.sendMessage(chat_id, "⚡ Relay turned ON", "");
+      }
       
     } else if (text == "/relay_off") {
-      relayState = false;
-      digitalWrite(RELAY_PIN, LOW);
+      setRelay(false);  // Always obeyed, however old the message is
       bot.sendMessage(chat_id, "Relay turned OFF", "");
       
     } else if (text == "/sensor") {
@@ -162,6 +194,11 @@ void sendNotification(String message) {
 
 // ============ SETUP ============
 void setup() {
+  // Relay off first. The level is set before the pin becomes an output, so the relay does not click on.
+  digitalWrite(RELAY_PIN, relayLevel(false));
+  pinMode(RELAY_PIN, OUTPUT);
+  setRelay(false);
+  
   Serial.begin(115200);
   delay(1000);
   
@@ -170,11 +207,9 @@ void setup() {
   
   // Setup pins
   pinMode(LED_PIN, OUTPUT);
-  pinMode(RELAY_PIN, OUTPUT);
   pinMode(SENSOR_PIN, INPUT);
   
   digitalWrite(LED_PIN, LOW);
-  digitalWrite(RELAY_PIN, LOW);
   
   // Connect WiFi
   Serial.print("Connecting to WiFi");
@@ -186,6 +221,9 @@ void setup() {
   }
   
   Serial.println("\n✅ Connected: " + WiFi.localIP().toString());
+  
+  // Set the clock, so the age of a message can be checked
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov");
   
   // Secure connection for Telegram
   client.setCACert(TELEGRAM_CERTIFICATE_ROOT);
