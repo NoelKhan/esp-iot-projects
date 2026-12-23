@@ -71,6 +71,7 @@ unsigned long lastTempRead = 0;
 // Otherwise a Stop could land in the middle of the control code and be undone by it.
 enum Request { NONE, START_PID, START_TUNE, STOP };
 std::atomic<int> pendingRequest{NONE};
+std::atomic<bool> gainsChanged{false};
 
 // Data logging
 #define LOG_SIZE 100
@@ -201,6 +202,16 @@ void completeAutoTune() {
 
 // ============ REQUESTS FROM THE WEB PAGE ============
 void handleRequest() {
+  if (gainsChanged.exchange(false)) {
+    pid.SetTunings(Kp, Ki, Kd);
+    if (pidEnabled && !autoTuning) {
+      // Start the integral again from 0. With ki at 0 the old value would stay, and keep the heater on.
+      pid.SetMode(MANUAL);
+      heaterOff();
+      pid.SetMode(AUTOMATIC);
+    }
+  }
+  
   switch (pendingRequest.exchange(NONE)) {
     case START_PID:
       if (autoTuning) break;  // auto-tune starts PID itself when it finishes
@@ -528,7 +539,7 @@ void setup() {
     Kp = newKp;
     Ki = newKi;
     Kd = newKd;
-    pid.SetTunings(Kp, Ki, Kd);
+    gainsChanged = true;
     Serial.printf("🎛️ PID Tunings: Kp=%.2f Ki=%.2f Kd=%.2f\n", Kp, Ki, Kd);
     request->send(200, "text/plain", "OK");
   });
