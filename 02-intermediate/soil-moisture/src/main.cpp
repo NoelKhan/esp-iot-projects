@@ -6,10 +6,12 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <atomic>
 
 #ifdef ESP32
   #include <WiFi.h>
   #include <AsyncTCP.h>
+  #include <Preferences.h>
 #elif defined(ESP8266)
   #include <ESP8266WiFi.h>
   #include <ESPAsyncTCP.h>
@@ -31,12 +33,17 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 // Calibration (measure with sensor in air and water)
 #define SENSOR_AIR_VALUE 3500     // Value when dry
 #define SENSOR_WATER_VALUE 1500   // Value when in water
+#define SENSOR_MARGIN 300         // Readings further outside than this mean a broken sensor or wire
 
 // Watering settings
 #define DRY_THRESHOLD 30          // % moisture to trigger watering
 #define WET_THRESHOLD 70          // % moisture to stop watering
 #define WATERING_DURATION 5000    // ms per watering cycle
 #define MIN_WATERING_INTERVAL 3600000  // 1 hour minimum between waterings
+
+// Auto watering switches itself off after this many waterings that did not make the soil wetter
+#define MAX_WATERINGS_WITHOUT_RISE 3
+#define MIN_RISE 5                // % moisture that counts as wetter
 
 // ============ GLOBALS ============
 AsyncWebServer server(80);
@@ -46,9 +53,12 @@ int rawReading = 0;
 int moisturePercent = 0;
 
 // Watering state
-bool pumpRunning = false;
-bool autoWateringEnabled = true;
-unsigned long lastWateringTime = 0;
+// The web server runs in its own task. It only sets the atomic values, and loop() does the work.
+std::atomic<bool> pumpRunning{false};
+std::atomic<bool> autoWateringEnabled{true};
+std::atomic<bool> waterRequested{false};
+unsigned long pumpStartTime = 0;
+unsigned long lastWateringTime = 0;  // 0 is the start of the board, so the one-hour pause also applies after a restart
 unsigned long wateringCount = 0;
 unsigned long totalWateringTime = 0;
 
@@ -65,7 +75,50 @@ struct PlantProfile {
   {"Vegetables", 45, 70},
   {"Custom", DRY_THRESHOLD, WET_THRESHOLD}
 };
-int currentProfile = 5;  // Custom
+const int NUM_PROFILES = sizeof(profiles) / sizeof(profiles[0]);
+std::atomic<int> currentProfile{5};  // Custom
+
+// Why auto watering is not watering, for the page
+enum Problem { PROBLEM_NONE, PROBLEM_SENSOR, PROBLEM_NOT_WETTER };
+std::atomic<int> problem{PROBLEM_NONE};
+const char* problemText() {
+  if (problem == PROBLEM_SENSOR) return "Sensor reading is impossible: check the sensor and its wire. Auto watering waits.";
+  if (problem == PROBLEM_NOT_WETTER) return "Auto was switched off: watering did not make the soil wetter. Check the water, pump and sensor.";
+  return "";
+}
+
+// ============ SAVED SETTINGS ============
+// Auto on/off and the plant profile survive a restart on the ESP32. The ESP8266 has no Preferences library.
+#ifdef ESP32
+Preferences prefs;
+bool savedAuto = true;
+int savedProfile = 5;
+
+void loadSettings() {
+  prefs.begin("watering", false);
+  savedAuto = prefs.getBool("auto", true);
+  savedProfile = prefs.getInt("profile", 5);
+  if (savedProfile < 0 || savedProfile >= NUM_PROFILES) savedProfile = 5;
+  autoWateringEnabled = savedAuto;
+  currentProfile = savedProfile;
+}
+
+void saveSettings() {
+  bool enabled = autoWateringEnabled;
+  int profile = currentProfile;
+  if (enabled != savedAuto) {
+    prefs.putBool("auto", enabled);
+    savedAuto = enabled;
+  }
+  if (profile != savedProfile) {
+    prefs.putInt("profile", profile);
+    savedProfile = profile;
+  }
+}
+#else
+void loadSettings() {}
+void saveSettings() {}
+#endif
 
 // ============ SENSOR READING ============
 int readMoisture() {
@@ -97,35 +150,90 @@ void setPump(bool state) {
   Serial.printf("💧 Pump: %s\n", state ? "ON" : "OFF");
 }
 
-void waterPlant(unsigned long duration) {
+void startWatering() {
   if (pumpRunning) return;
   
-  Serial.printf("🌱 Watering for %lu seconds...\n", duration / 1000);
-  
+  Serial.printf("🌱 Watering for %d seconds...\n", WATERING_DURATION / 1000);
+  pumpStartTime = millis();
   setPump(true);
-  delay(duration);
-  setPump(false);
+}
+
+void stopWatering() {
+  if (!pumpRunning) return;
   
+  setPump(false);
   lastWateringTime = millis();
   wateringCount++;
-  totalWateringTime += duration;
+  totalWateringTime += millis() - pumpStartTime;
+}
+
+// Called on every pass of loop(), so the pump stops on time whatever else is going on
+void updatePump() {
+  if (pumpRunning && millis() - pumpStartTime >= WATERING_DURATION) stopWatering();
 }
 
 // ============ AUTO WATERING ============
+bool waitingForRise = false;     // An automatic watering ran and its effect has not been judged yet
+int moistureBefore = 0;          // Moisture when it started
+int wettestSince = 0;            // Highest moisture since then
+int wateringsWithoutRise = 0;
+
+void forgetWaterings() {
+  waitingForRise = false;
+  wateringsWithoutRise = 0;
+}
+
+bool sensorOk() {
+  int low = min(SENSOR_AIR_VALUE, SENSOR_WATER_VALUE) - SENSOR_MARGIN;
+  int high = max(SENSOR_AIR_VALUE, SENSOR_WATER_VALUE) + SENSOR_MARGIN;
+  return rawReading >= low && rawReading <= high;
+}
+
 void checkAutoWatering() {
-  if (!autoWateringEnabled) return;
+  static bool wasEnabled = true;
+  bool enabled = autoWateringEnabled;
+  if (enabled && !wasEnabled) {
+    forgetWaterings();
+    problem = PROBLEM_NONE;
+  }
+  wasEnabled = enabled;
+  
+  if (!sensorOk()) {
+    problem = PROBLEM_SENSOR;
+    return;
+  }
+  if (problem == PROBLEM_SENSOR) problem = PROBLEM_NONE;
+  if (waitingForRise && moisturePercent > wettestSince) wettestSince = moisturePercent;
+  
+  if (!enabled) return;
   if (pumpRunning) return;
   
   // Check minimum interval
-  if (millis() - lastWateringTime < MIN_WATERING_INTERVAL && lastWateringTime > 0) {
+  if (millis() - lastWateringTime < MIN_WATERING_INTERVAL) {
     return;
+  }
+  
+  // Did the last automatic watering help? A dry reading may also be a sensor that fell out or an empty tank
+  if (waitingForRise) {
+    waitingForRise = false;
+    wateringsWithoutRise = wettestSince - moistureBefore >= MIN_RISE ? 0 : wateringsWithoutRise + 1;
+    if (wateringsWithoutRise >= MAX_WATERINGS_WITHOUT_RISE) {
+      Serial.println("⚠️ Watering does not make the soil wetter. Auto watering is now off");
+      autoWateringEnabled = false;
+      wasEnabled = false;
+      problem = PROBLEM_NOT_WETTER;
+      return;
+    }
   }
   
   PlantProfile& profile = profiles[currentProfile];
   
   if (moisturePercent < profile.dryThreshold) {
     Serial.println("🚨 Soil too dry! Starting watering...");
-    waterPlant(WATERING_DURATION);
+    waitingForRise = true;
+    moistureBefore = moisturePercent;
+    wettestSince = moisturePercent;
+    startWatering();
   }
 }
 
@@ -178,6 +286,7 @@ const char index_html[] PROGMEM = R"rawliteral(
         <span id="status" class="ok">OK</span>
         <span id="pump" style="background:#333">Pump OFF</span>
       </div>
+      <div id="problem" style="color:#e74c3c"></div>
     </div>
     
     <div class="card">
@@ -269,6 +378,8 @@ const char index_html[] PROGMEM = R"rawliteral(
           document.getElementById('pump').style.background = d.pumpOn ? '#3498db' : '#333';
           document.getElementById('pump').textContent = 'Pump ' + (d.pumpOn ? 'ON' : 'OFF');
           
+          document.getElementById('problem').textContent = d.problem;
+          document.getElementById('profile').value = d.profile;
           autoEnabled = d.autoEnabled;
           updateAutoBtn();
           
@@ -288,7 +399,12 @@ const char index_html[] PROGMEM = R"rawliteral(
 
 // ============ SETUP ============
 void setup() {
+  // Pump off first. The level is set before the pin becomes an output, so the pump does not start for a moment.
+  digitalWrite(PUMP_PIN, PUMP_ACTIVE_HIGH ? LOW : HIGH);
+  pinMode(PUMP_PIN, OUTPUT);
+  
   Serial.begin(115200);
+  setPump(false);
   delay(1000);
   
   Serial.println("\n🌱 Soil Moisture & Auto Watering");
@@ -296,8 +412,7 @@ void setup() {
   
   // Initialize pins
   pinMode(SOIL_SENSOR_PIN, INPUT);
-  pinMode(PUMP_PIN, OUTPUT);
-  setPump(false);
+  loadSettings();
   
   // Connect WiFi
   Serial.print("Connecting to WiFi");
@@ -317,12 +432,13 @@ void setup() {
     JsonDocument doc;
     doc["moisture"] = moisturePercent;
     doc["raw"] = rawReading;
-    doc["pumpOn"] = pumpRunning;
-    doc["autoEnabled"] = autoWateringEnabled;
+    doc["pumpOn"] = pumpRunning.load();
+    doc["autoEnabled"] = autoWateringEnabled.load();
+    doc["problem"] = problemText();
     doc["wateringCount"] = wateringCount;
     doc["totalTime"] = totalWateringTime;
-    doc["lastWatering"] = lastWateringTime > 0 ? millis() - lastWateringTime : 0;
-    doc["profile"] = currentProfile;
+    doc["lastWatering"] = wateringCount > 0 ? millis() - lastWateringTime : 0;
+    doc["profile"] = currentProfile.load();
     
     String response;
     serializeJson(doc, response);
@@ -330,8 +446,8 @@ void setup() {
   });
   
   server.on("/api/water", HTTP_GET, [](AsyncWebServerRequest *request){
+    waterRequested = true;  // loop() runs the pump
     request->send(200, "text/plain", "OK");
-    waterPlant(WATERING_DURATION);
   });
   
   server.on("/api/auto", HTTP_GET, [](AsyncWebServerRequest *request){
@@ -343,10 +459,12 @@ void setup() {
   });
   
   server.on("/api/profile", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("index")) {
-      currentProfile = request->getParam("index")->value().toInt();
-      Serial.printf("🌱 Profile: %s\n", profiles[currentProfile].name);
+    String index = request->hasParam("index") ? request->getParam("index")->value() : String("");
+    if (index.length() != 1 || index.charAt(0) < '0' || index.charAt(0) >= '0' + NUM_PROFILES) {
+      request->send(400, "text/plain", "index must be 0 to 5");
+      return;
     }
+    currentProfile = index.charAt(0) - '0';
     request->send(200, "text/plain", "OK");
   });
   
@@ -360,9 +478,47 @@ void setup() {
   Serial.println("   status   - Show current status\n");
 }
 
+// ============ SERIAL COMMANDS ============
+void runCommand(const String& cmd) {
+  if (cmd == "water") {
+    waterRequested = true;
+  }
+  else if (cmd == "auto on") {
+    autoWateringEnabled = true;
+    Serial.println("🤖 Auto watering: ON");
+  }
+  else if (cmd == "auto off") {
+    autoWateringEnabled = false;
+    Serial.println("🤖 Auto watering: OFF");
+  }
+  else if (cmd == "status") {
+    Serial.printf("\n📊 Status:\n");
+    Serial.printf("   Moisture: %d%%\n", moisturePercent);
+    Serial.printf("   Profile: %s\n", profiles[currentProfile].name);
+    Serial.printf("   Auto: %s\n", autoWateringEnabled ? "ON" : "OFF");
+    Serial.printf("   Waterings: %lu\n", wateringCount);
+    Serial.printf("   %s\n\n", problemText());
+  }
+  else {
+    Serial.println("❌ Unknown command");
+  }
+}
+
 // ============ LOOP ============
 void loop() {
   static unsigned long lastRead = 0;
+  static bool lastAuto = true;
+  
+  updatePump();
+  
+  if (waterRequested.exchange(false)) startWatering();
+  
+  // Switching auto off also ends a watering that is running
+  bool nowAuto = autoWateringEnabled;
+  if (lastAuto && !nowAuto) stopWatering();
+  lastAuto = nowAuto;
+  
+  saveSettings();
   
   // Read sensor every 2 seconds
   if (millis() - lastRead >= 2000) {
@@ -376,29 +532,18 @@ void loop() {
     checkAutoWatering();
   }
   
-  // Serial commands
-  if (Serial.available()) {
-    String cmd = Serial.readStringUntil('\n');
+  // Serial commands: collect a whole line, however long the typing takes
+  static String line;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c != '\n' && c != '\r') {
+      if (line.length() < 32) line += c;  // No command is this long, so a cut-off line is refused
+      continue;
+    }
+    String cmd = line;
+    line = "";
     cmd.trim();
     cmd.toLowerCase();
-    
-    if (cmd == "water") {
-      waterPlant(WATERING_DURATION);
-    }
-    else if (cmd == "auto on") {
-      autoWateringEnabled = true;
-      Serial.println("🤖 Auto watering: ON");
-    }
-    else if (cmd == "auto off") {
-      autoWateringEnabled = false;
-      Serial.println("🤖 Auto watering: OFF");
-    }
-    else if (cmd == "status") {
-      Serial.printf("\n📊 Status:\n");
-      Serial.printf("   Moisture: %d%%\n", moisturePercent);
-      Serial.printf("   Profile: %s\n", profiles[currentProfile].name);
-      Serial.printf("   Auto: %s\n", autoWateringEnabled ? "ON" : "OFF");
-      Serial.printf("   Waterings: %lu\n\n", wateringCount);
-    }
+    if (cmd.length() > 0) runCommand(cmd);
   }
 }

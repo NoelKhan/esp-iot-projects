@@ -1,103 +1,48 @@
-# 🔧 Soil Moisture
+# Soil moisture and watering
 
-Soil Moisture Sensor with Automatic Watering
+Reads a soil moisture sensor and runs a small pump for 5 seconds when the soil is too dry, with a web page.
 
-## 📋 Overview
+**Status: compiles, not tested on hardware.** The `esp32` environment (`esp32dev`) compiled and linked on
+2026-12-24. The watering rules were checked on a computer with a simulated board. It has not been run on a real
+board, and the other environments in `platformio.ini` were not built.
 
-**Category**: 02 Intermediate
+## What it does
 
-### Features
+- Waters for 5 seconds when the soil is drier than the chosen plant profile, at most once an hour
+- Waits an hour after every start before it waters by itself, so repeated power cuts cannot flood the pot
+- Switches auto watering off after 3 waterings that did not make the soil wetter, and says so on the page. That
+  covers a sensor that fell out, an empty tank and a blocked pipe
+- Does not water by itself while the reading is far outside the calibrated range, for example with a broken wire
+- **Water Now** runs the pump once for 5 seconds. Switching auto off also stops a running pump
+- On an ESP32, auto on/off and the profile are kept after a restart. An ESP8266 starts with auto on and Custom
 
-- ✅ Web Dashboard
-- ✅ JSON API
-- ✅ Sensor Integration
+Serial commands, each followed by Enter: `water`, `auto on`, `auto off`, `status`.
 
-## 🎯 Supported Boards
+## Parts and wiring
 
-- `esp32` - ESP32 DevKit
-- `esp32s3` - ESP32-S3
-- `esp32c5` - ESP32-C5 (WiFi 6)
-- `esp32cam` - ESP32-CAM
-- `esp8266` - ESP8266 (NodeMCU)
+| Part                     | Connect to                                                                                    |
+| ------------------------ | --------------------------------------------------------------------------------------------- |
+| Capacitive soil sensor   | GPIO 34                                                                                       |
+| Relay or MOSFET for pump | GPIO 25. For a module that switches on when the pin is low, set `PUMP_ACTIVE_HIGH` to `false` |
+| Pump power               | Its own supply, never a board pin                                                             |
 
-## 🚀 Quick Start
+## Set up
 
-### Prerequisites
-
-- [PlatformIO IDE](https://platformio.org/install/ide)
-- USB cable for programming
-
-### Installation
-
-1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
-
-## 📚 Dependencies
-
-Libraries (auto-installed by PlatformIO):
-
-- `me-no-dev/ESPAsyncWebServer`
-- `me-no-dev/AsyncTCP`
-- `me-no-dev/ESPAsyncWebServer`
-- `me-no-dev/AsyncTCP`
-- `me-no-dev/ESPAsyncWebServer`
-- `me-no-dev/AsyncTCP`
-- `me-no-dev/ESPAsyncWebServer`
-- `me-no-dev/ESPAsyncTCP`
-
-## 🔌 Pin Configuration
-
-| Pin Name | GPIO |
-|----------|------|
-| SOIL_SENSOR_PIN | GPIO 34 |
-| PUMP_PIN | GPIO 25 |
-
-## 🌐 Web Interface
-
-After uploading, open Serial Monitor to see the device IP address, then:
-1. Connect to the same WiFi network
-2. Open browser to `http://[device-ip]`
-3. Use the web dashboard to control the device
-
-## 📁 Project Structure
-
-```
-soil-moisture/
-├── platformio.ini    # Build configuration
-├── src/
-│   └── main.cpp      # Main application code
-└── README.md         # This file
-```
-
-## 🛠️ Build Commands
+1. Set `WIFI_SSID` and `WIFI_PASSWORD` in `src/main.cpp`.
+2. Hold the sensor in air, then in water, and put the two raw values from the page in `SENSOR_AIR_VALUE` and
+   `SENSOR_WATER_VALUE`.
+3. Test with the pump in a bucket first: it should be off at power-up.
 
 ```bash
-# Build for default board
-pio run
-
-# Build for specific board
-pio run -e esp32
-pio run -e esp32cam
-
-# Upload firmware
-pio run -t upload
-
-# Clean build files
-pio run -t clean
-
-# Serial monitor
-pio device monitor
+pio run                 # compile for esp32
+pio run -t upload       # flash
+pio device monitor      # serial output at 115200 baud
 ```
 
-## 📖 License
+## Limits
 
-MIT License - See LICENSE for details.
+- Use a pot and tank small enough that a few extra waterings cannot do damage. If the relay sticks, no program can
+  stop the pump.
+- There is no password. Anyone on the same network can run the pump, 5 seconds at a time.
+- Only waterings the board started itself count towards the 3. **Water Now** has no such limit.
+- The count of 3 starts again after a restart.
