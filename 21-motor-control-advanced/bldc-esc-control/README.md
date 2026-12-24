@@ -1,80 +1,36 @@
-# 🔧 Bldc Esc Control
+# Brushless motor ramp
 
-ESP32/ESP8266 Bldc Esc Control project with PlatformIO
+Runs one speed ramp on a brushless motor through an ESC (electronic speed controller), when you ask for it.
 
-## 📋 Overview
+**Status: compiles, not tested on hardware.** The `esp32` environment compiled and linked on 2026-12-24. The start and stop rules were
+checked on a computer with a simulated board. It has not
+been run on a real board, and the other environments in `platformio.ini` were not built.
 
-**Category**: 21 Motor Control Advanced
+**Take the propeller off** while you test. An ESC can start a motor at full force.
 
-### Features
+## What it does
 
-- ✅ PlatformIO build system
+- Holds the ESC at zero after power-up. The motor does not start by itself
+- `start` and Enter in the serial monitor: ramps from 10% to 50% in 2 seconds, holds 1 second and stops
+- Any character while it runs stops the motor. Some serial monitors send it only when you press Enter
 
-## 🎯 Supported Boards
+## Parts and wiring
 
-- `esp32` - ESP32 DevKit
-- `esp32s3` - ESP32-S3
-- `esp32c5` - ESP32-C5 (WiFi 6)
-- `esp32cam` - ESP32-CAM
-- `esp8266` - ESP8266 (NodeMCU)
-
-## 🚀 Quick Start
-
-### Prerequisites
-
-- [PlatformIO IDE](https://platformio.org/install/ide)
-- USB cable for programming
-
-### Installation
-
-1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
-
-## 📚 Dependencies
-
-Libraries (auto-installed by PlatformIO):
-
-- `madhephaestus/ESP32Servo`
-
-## 📁 Project Structure
-
-```
-bldc-esc-control/
-├── platformio.ini    # Build configuration
-├── src/
-│   └── main.cpp      # Main application code
-└── README.md         # This file
-```
-
-## 🛠️ Build Commands
+| Part            | Connect to                               |
+| --------------- | ---------------------------------------- |
+| ESC signal wire | GPIO 13                                  |
+| ESC ground      | GND of the board                         |
+| Motor battery   | The ESC's power wires, never a board pin |
 
 ```bash
-# Build for default board
-pio run
-
-# Build for specific board
-pio run -e esp32
-pio run -e esp32cam
-
-# Upload firmware
-pio run -t upload
-
-# Clean build files
-pio run -t clean
-
-# Serial monitor
-pio device monitor
+pio run                 # compile for esp32
+pio run -t upload       # flash
+pio device monitor      # serial output at 115200 baud
 ```
 
-## 📖 License
+Libraries, installed by PlatformIO: `madhephaestus/ESP32Servo`.
 
-MIT License - See LICENSE for details.
+## Limits
+
+- If the serial cable comes off, the ramp still runs to its end, at most 3 seconds.
+- The ESC is not calibrated, and some need longer than 2 seconds to arm.
