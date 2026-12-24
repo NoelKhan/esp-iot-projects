@@ -12,7 +12,7 @@ been run on a real board, and the other environments in `platformio.ini` were no
 
 - Holds the ESC at zero after power-up. The motor does not start by itself
 - `start` and Enter in the serial monitor: ramps from 10% to 50% in 2 seconds, holds 1 second and stops
-- Any character while it runs stops the motor. Some serial monitors send it only when you press Enter
+- Any character while it runs, Enter too, stops the motor. Some serial monitors send it only when you press Enter
 
 ## Parts and wiring
 

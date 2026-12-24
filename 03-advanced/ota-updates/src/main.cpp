@@ -249,6 +249,17 @@ void setupArduinoOTA() {
 AsyncWebServerRequest *uploader = nullptr;  // The request that is sending firmware now
 bool uploadDone = false;
 
+// Forgets the current upload, so that nothing more of it is written
+void dropUpload() {
+  uploader = nullptr;
+  if (!Update.isRunning()) return;  // Update already stopped by itself
+  #ifdef ESP32
+    Update.abort();
+  #else
+    Update.end();
+  #endif
+}
+
 void handleUpload(AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool final) {
   if (index == 0 && uploader == nullptr && len > 0) {
     if (whyRefused(request, true) != 0) return;  // Answered when the request is complete
@@ -261,26 +272,29 @@ void handleUpload(AsyncWebServerRequest *request, String filename, size_t index,
     uploadDone = false;
     request->onDisconnect([request]() {
       if (uploader != request) return;
-      uploader = nullptr;
-      if (uploadDone) return;
+      if (uploadDone) {
+        uploader = nullptr;
+        return;
+      }
       Serial.println("❌ Upload broke off");
-      #ifdef ESP32
-        Update.abort();
-      #else
-        Update.end();
-      #endif
+      dropUpload();
     });
   }
-  if (request != uploader || uploadDone || Update.hasError()) return;
+  if (request != uploader || uploadDone) return;
   
   if (Update.write(data, len) != len) {
     Update.printError(Serial);
+    dropUpload();
     return;
   }
   if (final) {
     uploadDone = Update.end(true);
-    if (uploadDone) Serial.printf("✅ Update Success: %u bytes\n", (unsigned)(index + len));
-    else Update.printError(Serial);
+    if (uploadDone) {
+      Serial.printf("✅ Update Success: %u bytes\n", (unsigned)(index + len));
+    } else {
+      Update.printError(Serial);
+      dropUpload();
+    }
   }
 }
 

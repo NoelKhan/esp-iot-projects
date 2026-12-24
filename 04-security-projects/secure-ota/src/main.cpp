@@ -40,6 +40,7 @@ const char* PUBLIC_KEY = R"rawliteral(-----BEGIN PUBLIC KEY-----
 )rawliteral";
 
 const unsigned long WIFI_TIMEOUT_MS = 60000;
+const int MAX_TRIES = 3;  // Times to install a version that does not stay, for example because it crashes
 const unsigned long STALL_TIMEOUT_MS = 15000;  // A download without new data for this long is given up
 
 // ============ GLOBALS ============
@@ -92,6 +93,18 @@ bool signatureOk(const String& text, const String& signatureBase64) {
   return ok;
 }
 
+// How often this version was installed already. If it is still offered, it did not stay.
+int triesOf(const String& version) {
+  return prefs.getString("tried", "") == version ? prefs.getInt("tries", 0) : 0;
+}
+
+// Returns false if it could not be saved
+bool saveTry(const String& version) {
+  int tries = triesOf(version) + 1;
+  prefs.remove("tried");  // So a power cut in between cannot count this try for another version
+  return prefs.putInt("tries", tries) > 0 && prefs.putString("tried", version) > 0;
+}
+
 // ============ VERSION CHECK ============
 // Returns true if there is an update that may be installed
 bool checkForUpdate(UpdateInfo& info) {
@@ -136,9 +149,8 @@ bool checkForUpdate(UpdateInfo& info) {
     Serial.println("No newer firmware.");
     return false;
   }
-  // Installed before, but this is still the old version: the new one was rolled back
-  if (prefs.getString("tried", "") == info.version) {
-    Serial.println("Skipped: this version did not work here before. Release a higher one.");
+  if (triesOf(info.version) >= MAX_TRIES) {
+    Serial.printf("Skipped: this version was installed %d times and did not stay. Release a higher one.\n", MAX_TRIES);
     return false;
   }
   Serial.println("Update available!");
@@ -234,8 +246,8 @@ void performOTAUpdate(const UpdateInfo& info) {
     return;
   }
   
-  // Remembered first, so a version that has to be rolled back is not installed again and again
-  if (prefs.putString("tried", info.version) == 0) {
+  // Counted first, so a version that has to be rolled back is not installed again and again
+  if (!saveTry(info.version)) {
     Serial.println("Could not save the version, update given up");
     Update.abort();
     return;

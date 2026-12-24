@@ -12,8 +12,8 @@ been run on a real board, and the other environments in `platformio.ini` were no
 - Installs only firmware signed with your key (ECDSA P-256). The signature covers the version, the size and the SHA-256
   of the file
 - Installs only a higher version, so old firmware with known bugs cannot be put back
-- Keeps new firmware only if it reaches Wi-Fi within a minute of its first start. If not, or if it crashes before that,
-  the board goes back to the old one and skips that version from then on
+- Keeps new firmware only if it reaches Wi-Fi within a minute of its first start. If not, or if it crashes or loses
+  power before that, the board goes back to the old one. It tries the same version 3 times, then waits for a higher one
 
 ## Set up
 

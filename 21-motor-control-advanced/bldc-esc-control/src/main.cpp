@@ -38,13 +38,12 @@ void readSerial() {
   static String line;
   while (Serial.available()) {
     char c = Serial.read();
-    if (c == '\r') continue;
     if (running) {
-      if (c == '\n') continue;  // The rest of the line that started it
       stopMotor("Stopped");
-      line = "x";  // So the rest of this line cannot start it again
+      line = c == '\n' ? "" : "x";  // The rest of this line cannot start it again
       continue;
     }
+    if (c == '\r') continue;
     if (c != '\n') {
       if (line.length() < 20) line += c;
       continue;
