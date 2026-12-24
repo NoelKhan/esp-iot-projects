@@ -15,7 +15,30 @@
 const char* ssid = "YOUR_WIFI_SSID";
 const char* password = "YOUR_WIFI_PASSWORD";
 
+// Login for the web page
+const char* WEB_USER = "admin";
+const char* WEB_PASSWORD = "changeme";  // At least 8 characters. The web page stays off until you change this
+
 AsyncWebServer server(80);
+
+// ============ LOGIN ============
+// Returns 0 if the request may go on, otherwise the HTTP code to refuse it with.
+// A request that changes something also needs the X-Web-UI header. Another website cannot add it, so it cannot use a
+// login that the browser remembers.
+int whyRefused(AsyncWebServerRequest *request) {
+  if (strcmp(WEB_PASSWORD, "changeme") == 0 || strlen(WEB_PASSWORD) < 8) return 403;
+  if (!request->authenticate(WEB_USER, WEB_PASSWORD)) return 401;
+  if (request->method() != HTTP_GET && !request->hasHeader("X-Web-UI")) return 403;
+  return 0;
+}
+
+// Runs before every page. Uploads and request bodies arrive earlier, so their handlers ask whyRefused() themselves.
+void checkLogin(AsyncWebServerRequest *request, ArMiddlewareNext next) {
+  int code = whyRefused(request);
+  if (code == 0) next();
+  else if (code == 401) request->requestAuthentication();
+  else request->send(code, "text/plain", "Refused. Set your own WEB_PASSWORD (8 characters or more) in src/main.cpp and use the web page.");
+}
 
 const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -38,13 +61,16 @@ function loadFiles(){
   });
 }
 function deleteFile(name){
-  fetch('/delete?file='+encodeURIComponent(name)).then(loadFiles);
+  fetch('/delete?file='+encodeURIComponent(name),{method:'POST',headers:{'X-Web-UI':'1'}}).then(r=>{
+    if(!r.ok)alert('Delete failed');
+    loadFiles();
+  });
 }
 function uploadFile(){
   let file=document.getElementById('upload').files[0];
   let formData=new FormData();
   formData.append('file',file);
-  fetch('/upload',{method:'POST',body:formData}).then(loadFiles);
+  fetch('/upload',{method:'POST',headers:{'X-Web-UI':'1'},body:formData}).then(loadFiles);
 }
 loadFiles();
 </script></body></html>
@@ -64,6 +90,8 @@ void setup() {
   while (WiFi.status() != WL_CONNECTED) delay(500);
   Serial.println("✅ IP: " + WiFi.localIP().toString());
   
+  server.addMiddleware(checkLogin);
+  
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *r){ r->send(200, "text/html", html); });
   
   server.on("/list", HTTP_GET, [](AsyncWebServerRequest *r){
@@ -79,14 +107,16 @@ void setup() {
     r->send(200, "application/json", json);
   });
   
-  server.on("/delete", HTTP_GET, [](AsyncWebServerRequest *r){
-    SD.remove(r->arg("file"));
-    r->send(200, "text/plain", "OK");
+  server.on("/delete", HTTP_POST, [](AsyncWebServerRequest *r){
+    // The list has names without the slash that SD.remove() needs
+    if (SD.remove("/" + r->arg("file"))) r->send(200, "text/plain", "OK");
+    else r->send(404, "text/plain", "Not deleted");
   });
   
   server.on("/upload", HTTP_POST, [](AsyncWebServerRequest *r){
     r->send(200);
   }, [](AsyncWebServerRequest *r, String filename, size_t index, uint8_t *data, size_t len, bool final){
+    if (whyRefused(r) != 0) return;  // Answered when the request is complete
     static File uploadFile;
     if (!index) {
       uploadFile = SD.open("/" + filename, FILE_WRITE);
