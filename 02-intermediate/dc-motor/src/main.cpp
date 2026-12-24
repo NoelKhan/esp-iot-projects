@@ -256,6 +256,7 @@ const char index_html[] PROGMEM = R"rawliteral(
     const pageId = 1 + Math.floor(Math.random() * 1.9e9);
     const DIRECTIONS = { forward: [200, 200], reverse: [-200, -200], left: [-150, 150], right: [150, -150] };
     const LOST = '⚠️ No connection to the board';
+    const DROPPED = '⚠️ No answer from the board. The motors stop by themselves after one second. Press again to start';
     let wanted = null;     // [A, B] while this page drives
     let held = false;      // a direction button is held down
     let stopping = '';     // 'stop' or 'brake' until the board has confirmed it
@@ -295,13 +296,17 @@ const char index_html[] PROGMEM = R"rawliteral(
     }
     
     // A start that the board has not confirmed for a second is dropped. Otherwise the motors could start
-    // minutes later, when the network returns and nobody expects it
+    // minutes later, when the network returns and nobody expects it. The browser may still deliver a request
+    // that was given up here, so the board gets a STOP too: that makes the request out of date
     function giveUp() {
       wanted = null;
       held = false;
       if (driving) driving.abort();
       show([0, 0]);
-      say('⚠️ No answer from the board. The motors stop by themselves after one second. Press again to start');
+      if (stopping) return;  // nothing was sent, and a BRAKE on its way must stay one
+      say(DROPPED);
+      stopping = 'stop';
+      sendStop();
     }
     
     async function pump() {
@@ -334,6 +339,7 @@ const char index_html[] PROGMEM = R"rawliteral(
       held = false;
       if (driving) driving.abort();
       stopping = kind;
+      say('');
       show([0, 0]);
       sendStop();
     }
@@ -345,10 +351,10 @@ const char index_html[] PROGMEM = R"rawliteral(
         if (stopping !== kind || d.code !== 200) return;
         stopping = '';
         stops = d.stops;
-        say('');
+        if (el('message').textContent !== DROPPED) say('');
         pump();
       } catch (e) {
-        if (stopping) say('⚠️ STOP has not reached the board, trying again. Motors this page started stop by themselves after one second');
+        if (stopping && el('message').textContent !== DROPPED) say('⚠️ STOP has not reached the board, trying again. Motors this page started stop by themselves after one second');
       }
     }
     

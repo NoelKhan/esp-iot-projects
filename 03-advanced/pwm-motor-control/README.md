@@ -12,7 +12,7 @@ Drives one DC motor through an L298N H-bridge from a slider on a web page.
 - The slider keeps its speed while the page is open and visible. Switching to another tab or app stops the motor
 - After a stop, whatever caused it, nothing starts again by itself. A start that was delayed on the network and arrives after the stop is refused
 - One page drives at a time. Every page can stop the motor
-- The page says so when STOP has not reached the board, and keeps trying. A start that the board has not confirmed within a second is dropped, so the motor does not start later when the network returns
+- The page says so when STOP has not reached the board, and keeps trying. A start that the board has not confirmed within a second is dropped, and the page then also sends STOP until it arrives, so the motor does not start later when the network returns
 - STOP lets the motor turn freely. BRAKE brakes at full strength until the next command
 
 ## Parts and wiring

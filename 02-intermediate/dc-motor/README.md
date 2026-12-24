@@ -13,7 +13,7 @@ Drives two DC motors through an L298N, L293D or TB6612 H-bridge, from a web page
 - The arrow buttons drive while you hold them. Letting go anywhere, a cancelled touch or a change of window stops the motors
 - After a stop, whatever caused it, nothing starts again by itself. A start that was delayed on the network and arrives after the stop is refused
 - One page drives at a time. Every page can stop the motors
-- The page says so when STOP has not reached the board, and keeps trying. A start that the board has not confirmed within a second is dropped, so the motors do not start later when the network returns
+- The page says so when STOP has not reached the board, and keeps trying. A start that the board has not confirmed within a second is dropped, and the page then also sends STOP until it arrives, so the motors do not start later when the network returns
 - STOP lets the motors turn freely. BRAKE brakes at full strength until the next command
 - Serial commands work without Wi-Fi. **They end after 10 seconds**, because nothing repeats them. Change `SERIAL_RUN_MS` if you need longer
 

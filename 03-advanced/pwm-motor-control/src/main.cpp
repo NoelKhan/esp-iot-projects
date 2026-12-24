@@ -93,6 +93,7 @@ button.brake{background:#6366f1}
 // one second after the last one, so it also stops when the page, the phone or the Wi-Fi is gone
 const pageId = 1 + Math.floor(Math.random() * 1.9e9);
 const LOST = '⚠️ No connection to the board';
+const DROPPED = '⚠️ No answer from the board. The motor stops by itself after one second. Move the slider again to start';
 let wanted = 0;        // the speed while this page drives, otherwise 0
 let stopping = null;   // '' or '&brake=1' until the board has confirmed the stop
 let stops = null;      // the stop number of the board, sent with each start
@@ -131,12 +132,16 @@ function updateMotor(value) {
 }
 
 // A start that the board has not confirmed for a second is dropped. Otherwise the motor could start
-// minutes later, when the network returns and nobody expects it
+// minutes later, when the network returns and nobody expects it. The browser may still deliver a request
+// that was given up here, so the board gets a STOP too: that makes the request out of date
 function giveUp() {
   wanted = 0;
   if (driving) driving.abort();
   show(0);
-  say('⚠️ No answer from the board. The motor stops by itself after one second. Move the slider again to start');
+  if (stopping !== null) return;  // nothing was sent, and a BRAKE on its way must stay one
+  say(DROPPED);
+  stopping = '';
+  sendStop();
 }
 
 async function pump() {
@@ -167,6 +172,7 @@ function stop(brake = '') {
   wanted = 0;
   if (driving) driving.abort();
   stopping = brake;
+  say('');
   show(0);
   sendStop();
 }
@@ -178,10 +184,10 @@ async function sendStop() {
     if (stopping !== kind || d.code !== 200) return;
     stopping = null;
     stops = d.stops;
-    say('');
+    if (el('message').textContent !== DROPPED) say('');
     pump();
   } catch (e) {
-    if (stopping !== null) say('⚠️ STOP has not reached the board, trying again. A motor this page started stops by itself after one second');
+    if (stopping !== null && el('message').textContent !== DROPPED) say('⚠️ STOP has not reached the board, trying again. A motor this page started stops by itself after one second');
   }
 }
 
