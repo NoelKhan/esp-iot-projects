@@ -208,7 +208,7 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 | [pan-tilt-cam](05-esp32-cam-projects/pan-tilt-cam/)         | ESP32-CAM Pan-Tilt Controller                                                  |
 | [qr-scanner](05-esp32-cam-projects/qr-scanner/)             | ESP32-CAM QR Code Scanner                                                      |
 | [sd-capture](05-esp32-cam-projects/sd-capture/)             | ESP32-CAM SD Capture with Web Gallery                                          |
-| [streaming-rtsp](05-esp32-cam-projects/streaming-rtsp/)     | Stream video via RTSP protocol for viewing in VLC, OBS, or NVR systems.        |
+| [streaming-rtsp](05-esp32-cam-projects/streaming-rtsp/)     | MJPEG video stream over HTTP for VLC and browsers, with a login (no RTSP).     |
 | [telegram-camera](05-esp32-cam-projects/telegram-camera/)   | Photos to a Telegram chat, on request or on motion                             |
 | [timelapse](05-esp32-cam-projects/timelapse/)               | Capture images at intervals and save to SD card for creating timelapse videos. |
 

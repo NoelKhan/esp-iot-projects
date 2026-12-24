@@ -14,6 +14,10 @@
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
+// Login for the web page
+const char* WEB_USER = "admin";
+const char* WEB_PASSWORD = "changeme";  // At least 8 characters. The web page stays off until you change this
+
 // AI-Thinker ESP32-CAM pins
 #define PWDN_GPIO_NUM     32
 #define RESET_GPIO_NUM    -1
@@ -35,6 +39,25 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
 // ============ GLOBALS ============
 AsyncWebServer server(80);
+
+// ============ LOGIN ============
+// Returns 0 if the request may go on, otherwise the HTTP code to refuse it with.
+// A request that changes something also needs the X-Web-UI header. Another website cannot add it, so it cannot use a
+// login that the browser remembers.
+int whyRefused(AsyncWebServerRequest *request) {
+  if (strcmp(WEB_PASSWORD, "changeme") == 0 || strlen(WEB_PASSWORD) < 8) return 403;
+  if (!request->authenticate(WEB_USER, WEB_PASSWORD)) return 401;
+  if (request->method() != HTTP_GET && !request->hasHeader("X-Web-UI")) return 403;
+  return 0;
+}
+
+// Runs before every page. Uploads and request bodies arrive earlier, so their handlers ask whyRefused() themselves.
+void checkLogin(AsyncWebServerRequest *request, ArMiddlewareNext next) {
+  int code = whyRefused(request);
+  if (code == 0) next();
+  else if (code == 401) request->requestAuthentication();
+  else request->send(code, "text/plain", "Refused. Set your own WEB_PASSWORD (8 characters or more) in src/main.cpp and use the web page.");
+}
 
 struct ScanHistory {
   String code;
@@ -223,7 +246,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     async function saveToHistory(code) {
       await fetch('/history', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: {'Content-Type': 'application/json', 'X-Web-UI': '1'},
         body: JSON.stringify({code: code})
       });
       loadHistory();
@@ -298,7 +321,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     
     async function clearHistory() {
       if (confirm('Clear all scan history?')) {
-        await fetch('/history', {method: 'DELETE'});
+        await fetch('/history', {method: 'DELETE', headers: {'X-Web-UI': '1'}});
         loadHistory();
       }
     }
@@ -462,6 +485,8 @@ void setup() {
   }
   Serial.printf("\n✅ IP: %s\n", WiFi.localIP().toString().c_str());
   
+  server.addMiddleware(checkLogin);
+  
   // Routes
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
     request->send_P(200, "text/html", INDEX_HTML);
@@ -474,7 +499,7 @@ void setup() {
   server.on("/flash", HTTP_GET, handleFlash);
   
   server.onRequestBody([](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
-    if (request->url() == "/history" && request->method() == HTTP_POST) {
+    if (request->url() == "/history" && request->method() == HTTP_POST && whyRefused(request) == 0) {
       handleHistoryPost(request, data, len, index, total);
     }
   });

@@ -1,125 +1,36 @@
-# ESP32-CAM RTSP Streaming Server
+# ESP32-CAM video stream for VLC and browsers
 
-Stream video via RTSP protocol for viewing in VLC, OBS, or NVR systems.
+Sends the camera picture as an MJPEG stream over HTTP. Despite the folder's name it has no RTSP server.
 
-## platformio.ini
+**Status: compiles, not tested on hardware.** The `esp32cam` environment compiled and linked on 2026-12-25. The login was
+checked on a computer with a simulated board. It has not been run on a real board.
 
-```ini
-[env:esp32cam]
-platform = espressif32
-board = esp32cam
-framework = arduino
-monitor_speed = 115200
-board_build.partitions = huge_app.csv
-lib_deps = 
-    https://github.com/geeksville/Micro-RTSP.git
+## What it does
+
+- Web page with the picture, resolution and quality controls, frame rate and Wi-Fi strength
+- `/stream.mjpg` for VLC, a browser or other programs that read MJPEG
+- `/capture.jpg` for a single picture
+
+## Set up
+
+1. Set `WIFI_SSID`, `WIFI_PASSWORD` and `WEB_PASSWORD` in `src/main.cpp`. While `WEB_PASSWORD` is still `changeme` or shorter
+   than 8 characters, the board refuses every request.
+2. Flash an AI-Thinker ESP32-CAM.
+3. Open the address from the serial monitor and log in as `admin` with that password. VLC and other programs need the same
+   login for `http://[address]/stream.mjpg`.
+
+```bash
+pio run                 # compile for esp32cam
+pio run -t upload       # flash
+pio device monitor      # serial output at 115200 baud
 ```
 
-## Features
+Libraries, installed by PlatformIO: `esp32async/ESPAsyncWebServer`, `esp32async/AsyncTCP`.
 
-- RTSP server on port 554
-- Compatible with VLC, OBS, Blue Iris, and most NVR software
-- Low latency streaming (~200ms)
-- Multiple client support
+## Limits
 
-## Code
-
-```cpp
-#include <WiFi.h>
-#include "esp_camera.h"
-#include "OV2640.h"
-#include "OV2640Streamer.h"
-#include "CRtspSession.h"
-
-const char* ssid = "YOUR_WIFI";
-const char* password = "YOUR_PASS";
-
-OV2640 cam;
-WiFiServer rtspServer(554);
-
-void setup() {
-    Serial.begin(115200);
-    
-    // Camera init
-    camera_config_t config;
-    config.ledc_channel = LEDC_CHANNEL_0;
-    config.ledc_timer = LEDC_TIMER_0;
-    config.pin_d0 = 5;
-    config.pin_d1 = 18;
-    config.pin_d2 = 19;
-    config.pin_d3 = 21;
-    config.pin_d4 = 36;
-    config.pin_d5 = 39;
-    config.pin_d6 = 34;
-    config.pin_d7 = 35;
-    config.pin_xclk = 0;
-    config.pin_pclk = 22;
-    config.pin_vsync = 25;
-    config.pin_href = 23;
-    config.pin_sscb_sda = 26;
-    config.pin_sscb_scl = 27;
-    config.pin_pwdn = 32;
-    config.pin_reset = -1;
-    config.xclk_freq_hz = 20000000;
-    config.pixel_format = PIXFORMAT_JPEG;
-    config.frame_size = FRAMESIZE_VGA;
-    config.jpeg_quality = 12;
-    config.fb_count = 2;
-    
-    cam.init(config);
-    
-    // WiFi
-    WiFi.begin(ssid, password);
-    while (WiFi.status() != WL_CONNECTED) {
-        delay(500);
-        Serial.print(".");
-    }
-    
-    Serial.println("");
-    Serial.print("RTSP URL: rtsp://");
-    Serial.print(WiFi.localIP());
-    Serial.println(":554/mjpeg/1");
-    
-    rtspServer.begin();
-}
-
-void loop() {
-    // Accept new RTSP clients
-    WiFiClient client = rtspServer.accept();
-    if (client) {
-        Serial.println("New RTSP client connected");
-        
-        OV2640Streamer* streamer = new OV2640Streamer(client, cam);
-        CRtspSession* session = new CRtspSession(client, streamer);
-        
-        while (session->handleRequests(0)) {
-            session->broadcastCurrentFrame(1000);
-        }
-        
-        delete session;
-        delete streamer;
-    }
-}
-```
-
-## Viewing the Stream
-
-### VLC
-
-1. Media → Open Network Stream
-2. Enter: `rtsp://192.168.1.100:554/mjpeg/1`
-
-### OBS Studio
-
-1. Add Source → Media Source
-2. Uncheck "Local File"
-3. Enter RTSP URL
-
-### Home Assistant
-
-```yaml
-camera:
-  - platform: generic
-    stream_source: rtsp://192.168.1.100:554/mjpeg/1
-    name: ESP32 Camera
-```
+- Recorders that need an `rtsp://` address cannot use it.
+- It uses plain HTTP. Someone who can record the traffic can see the pictures and reuse a login, so use it only on a network
+  you trust and don't open it to the internet.
+- The number of viewers on the page only counts up. It shows how many streams were opened since the start.
+- A picture that does not fit into one network buffer ends the stream. Choose a lower resolution if that happens.

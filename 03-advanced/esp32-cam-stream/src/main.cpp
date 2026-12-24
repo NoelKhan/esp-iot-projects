@@ -1,6 +1,6 @@
 /**
  * ESP32-CAM Streaming Server
- * Live video stream with face detection
+ * Live video stream. No login: anyone on the network can watch
  * Web interface with snapshot capture
  * 
  * IMPORTANT: Use ESP32-CAM board (AI Thinker)
