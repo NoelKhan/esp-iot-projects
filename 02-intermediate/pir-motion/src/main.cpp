@@ -1,6 +1,6 @@
 /**
  * PIR Motion Detector with Notifications
- * Motion detection with email/push alerts
+ * Motion detection with webhook alerts
  * Activity logging and statistics
  */
 
@@ -17,11 +17,16 @@
 #endif
 
 #include <ESPAsyncWebServer.h>
+#include <WiFiClientSecure.h>
 #include <time.h>
 
 // ============ CONFIGURATION ============
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+
+// Your time zone. "Today" and the hourly chart start again at midnight there.
+// For example "AEST-10AEDT,M10.1.0,M4.1.0/3" for Sydney
+const char* TIME_ZONE = "UTC0";
 
 // PIR Sensor pin
 #define PIR_PIN 14
@@ -36,6 +41,8 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
 // Notifications (optional - set empty to disable)
 // For Pushover, IFTTT, or custom webhook
+// An https address also needs WEBHOOK_CA, the certificate (PEM text) of the authority that signed the server's one
+const char* WEBHOOK_CA = "";
 const char* WEBHOOK_URL = "";  // e.g., "https://maker.ifttt.com/trigger/motion/with/key/YOUR_KEY"
 
 // ============ GLOBALS ============
@@ -44,7 +51,7 @@ AsyncWebServer server(80);
 // Motion tracking
 unsigned long motionCount = 0;
 unsigned long lastMotionTime = 0;
-unsigned long lastNotificationTime = 0;
+unsigned long lastNotificationTime = 0UL - NOTIFICATION_COOLDOWN;  // So the first motion is sent too
 bool motionDetected = false;
 
 // Activity log
@@ -58,6 +65,7 @@ int logIndex = 0;
 // Statistics
 unsigned long todayCount = 0;
 unsigned long hourlyCount[24] = {0};
+int currentDay = -1;
 
 // ============ TIME FUNCTIONS ============
 String getTimeString(unsigned long epochTime = 0) {
@@ -65,7 +73,8 @@ String getTimeString(unsigned long epochTime = 0) {
     epochTime = time(nullptr);
   }
   
-  struct tm *timeinfo = localtime((time_t*)&epochTime);
+  time_t t = epochTime;
+  struct tm *timeinfo = localtime(&t);
   char buffer[30];
   strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", timeinfo);
   return String(buffer);
@@ -75,6 +84,16 @@ int getCurrentHour() {
   time_t now = time(nullptr);
   struct tm *timeinfo = localtime(&now);
   return timeinfo->tm_hour;
+}
+
+// Starts the counts for "today" again after midnight
+void checkNewDay() {
+  time_t now = time(nullptr);
+  int day = localtime(&now)->tm_yday;
+  if (day == currentDay) return;
+  currentDay = day;
+  todayCount = 0;
+  for (int i = 0; i < 24; i++) hourlyCount[i] = 0;
 }
 
 // ============ NOTIFICATIONS ============
@@ -88,10 +107,22 @@ void sendNotification() {
   
   Serial.println("📤 Sending notification...");
   
-  WiFiClient client;
-  HTTPClient http;
+  WiFiClient plainClient;
+  WiFiClientSecure secureClient;
+  bool secure = String(WEBHOOK_URL).startsWith("https://");
+  if (secure && strlen(WEBHOOK_CA) == 0) {
+    Serial.println("   Not sent: an https address needs WEBHOOK_CA");
+    return;
+  }
+  #ifdef ESP32
+    if (secure) secureClient.setCACert(WEBHOOK_CA);
+  #else
+    BearSSL::X509List authority(WEBHOOK_CA);
+    secureClient.setTrustAnchors(&authority);
+  #endif
   
-  http.begin(client, WEBHOOK_URL);
+  HTTPClient http;
+  http.begin(secure ? secureClient : plainClient, WEBHOOK_URL);
   http.addHeader("Content-Type", "application/json");
   
   String payload = "{\"value1\":\"Motion Detected\",\"value2\":\"" + getTimeString() + "\",\"value3\":\"" + WiFi.localIP().toString() + "\"}";
@@ -311,7 +342,7 @@ void setup() {
   Serial.println("\n✅ Connected: " + WiFi.localIP().toString());
   
   // Sync time
-  configTime(0, 0, "pool.ntp.org");
+  configTzTime(TIME_ZONE, "pool.ntp.org");
   Serial.print("⏰ Syncing time");
   while (time(nullptr) < 1000000000) {
     delay(500);
@@ -366,6 +397,8 @@ void setup() {
 
 // ============ LOOP ============
 void loop() {
+  checkNewDay();
+  
   // Check PIR sensor
   if (digitalRead(PIR_PIN) == HIGH) {
     if (!motionDetected) {
