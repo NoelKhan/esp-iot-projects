@@ -8,6 +8,7 @@
 #include "esp_camera.h"
 #include <WiFi.h>
 #include "ESPAsyncWebServer.h"
+#include <memory>
 #include "FS.h"
 #include "SD_MMC.h"
 #include <time.h>
@@ -138,6 +139,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
   </div>
   
   <script>
+    const CHANGE = { method: 'POST', headers: { 'X-Web-UI': '1' } };  // For requests that change something
     let currentPhoto = '';
     
     async function loadGallery() {
@@ -170,7 +172,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       btn.textContent = '⏳ Capturing...';
       btn.disabled = true;
       
-      const res = await fetch('/api/capture');
+      const res = await fetch('/api/capture', CHANGE);
       const data = await res.json();
       
       btn.textContent = '📸 Capture';
@@ -198,7 +200,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       if (!confirm('Delete this photo?')) return;
       
       const res = await fetch('/api/delete?path=' + encodeURIComponent(currentPhoto),
-        { method: 'POST', headers: { 'X-Web-UI': '1' } });
+        CHANGE);
       const data = await res.json();
       
       if (data.success) {
@@ -311,6 +313,45 @@ String captureAndSave() {
   return String(filename);
 }
 
+// ============ PICTURES ============
+// A copy of the current picture. The camera gets its own memory back at once, because sending takes longer
+struct Photo {
+  std::shared_ptr<uint8_t> data;
+  size_t len = 0;
+};
+
+Photo grabPhoto() {
+  Photo photo;
+  camera_fb_t *fb = esp_camera_fb_get();
+  if (!fb) return photo;
+  
+  uint8_t *copy = (uint8_t *)(psramFound() ? ps_malloc(fb->len) : malloc(fb->len));
+  if (copy) {
+    memcpy(copy, fb->buf, fb->len);
+    photo.data = std::shared_ptr<uint8_t>(copy, free);
+    photo.len = fb->len;
+  }
+  esp_camera_fb_return(fb);
+  return photo;
+}
+
+// Sends one picture. The lambda keeps it in memory until all of it has gone
+void sendPhoto(AsyncWebServerRequest *request, const char *disposition) {
+  Photo photo = grabPhoto();
+  if (!photo.data) {
+    request->send(500, "text/plain", "Camera capture failed");
+    return;
+  }
+  AsyncWebServerResponse *response = request->beginResponse("image/jpeg", photo.len,
+    [photo](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
+      size_t n = min(maxLen, photo.len - index);
+      memcpy(buffer, photo.data.get() + index, n);
+      return n;
+    });
+  response->addHeader("Content-Disposition", disposition);
+  request->send(response);
+}
+
 // ============ LIST PHOTOS ============
 void handleListPhotos(AsyncWebServerRequest *request) {
   String json = "{\"photos\":[";
@@ -383,19 +424,13 @@ void setup() {
   });
   
   server.on("/stream", HTTP_GET, [](AsyncWebServerRequest *request) {
-    camera_fb_t *fb = esp_camera_fb_get();
-    if (fb) {
-      AsyncWebServerResponse *response = request->beginResponse_P(200, "image/jpeg", fb->buf, fb->len);
-      request->send(response);
-      esp_camera_fb_return(fb);
-    } else {
-      request->send(500);
-    }
+    // One still per request, not a video stream
+    sendPhoto(request, "inline; filename=preview.jpg");
   });
   
   server.on("/api/list", HTTP_GET, handleListPhotos);
   
-  server.on("/api/capture", HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/api/capture", HTTP_POST, [](AsyncWebServerRequest *request) {
     String path = captureAndSave();
     if (path.length() > 0) {
       request->send(200, "application/json", "{\"success\":true,\"path\":\"" + path + "\"}");

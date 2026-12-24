@@ -214,7 +214,7 @@ const char index_html[] PROGMEM = R"rawliteral(
     var streamImg = document.getElementById('stream');
     
     function startStream() {
-      streamImg.src = '/stream?' + Date.now();
+      streamImg.src = 'http://' + location.hostname + ':81/stream?' + Date.now();
     }
     
     function stopStream() {

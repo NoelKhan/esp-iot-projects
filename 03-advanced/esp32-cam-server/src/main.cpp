@@ -7,6 +7,7 @@
 #include "esp_camera.h"
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
+#include <memory>
 
 const char* ssid = "YOUR_WIFI_SSID";
 const char* password = "YOUR_WIFI_PASSWORD";
@@ -70,8 +71,9 @@ button{background:#10b981;color:#000;border:none;padding:15px 30px;margin:10px;f
 <button class="flash" onclick="flash()">💡 Flash</button>
 <button onclick="location.reload()">🔄 Reload</button>
 <script>
+const CHANGE = { method: 'POST', headers: { 'X-Web-UI': '1' } };  // For requests that change something
 function capture(){window.open('/capture','_blank');}
-function flash(){fetch('/flash');}
+function flash(){fetch('/flash', CHANGE);}
 </script></body></html>
 )rawliteral";
 
@@ -120,6 +122,81 @@ void setupCamera() {
   s->set_hmirror(s, 1);  // Horizontal mirror
 }
 
+// ============ PICTURES ============
+// A copy of the current picture. The camera gets its own memory back at once, because sending takes longer
+struct Photo {
+  std::shared_ptr<uint8_t> data;
+  size_t len = 0;
+};
+
+Photo grabPhoto() {
+  Photo photo;
+  camera_fb_t *fb = esp_camera_fb_get();
+  if (!fb) return photo;
+  
+  uint8_t *copy = (uint8_t *)(psramFound() ? ps_malloc(fb->len) : malloc(fb->len));
+  if (copy) {
+    memcpy(copy, fb->buf, fb->len);
+    photo.data = std::shared_ptr<uint8_t>(copy, free);
+    photo.len = fb->len;
+  }
+  esp_camera_fb_return(fb);
+  return photo;
+}
+
+// Sends one picture. The lambda keeps it in memory until all of it has gone
+void sendPhoto(AsyncWebServerRequest *request, const char *disposition) {
+  Photo photo = grabPhoto();
+  if (!photo.data) {
+    request->send(500, "text/plain", "Camera capture failed");
+    return;
+  }
+  AsyncWebServerResponse *response = request->beginResponse("image/jpeg", photo.len,
+    [photo](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
+      size_t n = min(maxLen, photo.len - index);
+      memcpy(buffer, photo.data.get() + index, n);
+      return n;
+    });
+  response->addHeader("Content-Disposition", disposition);
+  request->send(response);
+}
+
+// Sends pictures one after the other until the viewer leaves. The server asks for a few KB at a time, so a picture goes
+// out in many pieces
+struct VideoStream {
+  Photo photo;
+  String header;
+  size_t sent = 0;  // Of the header and the picture together
+};
+
+void sendStream(AsyncWebServerRequest *request) {
+  auto stream = std::make_shared<VideoStream>();
+  request->send(request->beginChunkedResponse("multipart/x-mixed-replace; boundary=frame",
+    [stream](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
+      if (stream->sent == stream->header.length() + stream->photo.len) {
+        stream->photo = Photo();  // Free the last picture before taking the next one
+        stream->header = "";
+        stream->sent = 0;
+        stream->photo = grabPhoto();
+        if (!stream->photo.data) return RESPONSE_TRY_AGAIN;
+        stream->header = "\r\n--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + String(stream->photo.len) + "\r\n\r\n";
+      }
+      
+      size_t headerLen = stream->header.length();
+      size_t n;
+      if (stream->sent < headerLen) {
+        n = min(maxLen, headerLen - stream->sent);
+        memcpy(buffer, stream->header.c_str() + stream->sent, n);
+      } else {
+        size_t from = stream->sent - headerLen;
+        n = min(maxLen, stream->photo.len - from);
+        memcpy(buffer, stream->photo.data.get() + from, n);
+      }
+      stream->sent += n;
+      return n;
+    }));
+}
+
 void setup() {
   Serial.begin(115200);
   Serial.println("\n📷 ESP32-CAM Server\n");
@@ -140,42 +217,13 @@ void setup() {
   
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *r){ r->send(200, "text/html", html); });
   
-  server.on("/stream", HTTP_GET, [](AsyncWebServerRequest *request){
-    AsyncWebServerResponse *response = request->beginChunkedResponse("multipart/x-mixed-replace; boundary=frame",
-      [](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
-        camera_fb_t * fb = esp_camera_fb_get();
-        if (!fb) return 0;
-        
-        size_t len = 0;
-        if (index == 0) {
-          len = snprintf((char *)buffer, maxLen,
-            "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n", fb->len);
-        }
-        
-        size_t remaining = fb->len - index;
-        if (remaining > 0) {
-          size_t copyLen = min(remaining, maxLen - len);
-          memcpy(buffer + len, fb->buf + index, copyLen);
-          len += copyLen;
-        }
-        
-        esp_camera_fb_return(fb);
-        return len;
-      });
-    request->send(response);
-  });
+  server.on("/stream", HTTP_GET, sendStream);
   
   server.on("/capture", HTTP_GET, [](AsyncWebServerRequest *request){
-    camera_fb_t * fb = esp_camera_fb_get();
-    if (!fb) {
-      request->send(500, "text/plain", "Camera capture failed");
-      return;
-    }
-    request->send_P(200, "image/jpeg", fb->buf, fb->len);
-    esp_camera_fb_return(fb);
+    sendPhoto(request, "inline; filename=capture.jpg");
   });
   
-  server.on("/flash", HTTP_GET, [](AsyncWebServerRequest *r){
+  server.on("/flash", HTTP_POST, [](AsyncWebServerRequest *r){
     digitalWrite(LED_PIN, HIGH);
     delay(200);
     digitalWrite(LED_PIN, LOW);

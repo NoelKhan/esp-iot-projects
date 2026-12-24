@@ -2,8 +2,8 @@
 
 Sends the camera picture as an MJPEG stream over HTTP. Despite the folder's name it has no RTSP server.
 
-**Status: compiles, not tested on hardware.** The `esp32cam` environment compiled and linked on 2026-12-25. The login was
-checked on a computer with a simulated board. It has not been run on a real board.
+**Status: compiles, not tested on hardware.** The `esp32cam` environment compiled and linked on 2026-12-25. The login and
+the stream were checked on a computer with a simulated board. It has not been run on a real board.
 
 ## What it does
 
@@ -32,5 +32,5 @@ Libraries, installed by PlatformIO: `esp32async/ESPAsyncWebServer`, `esp32async/
 - Recorders that need an `rtsp://` address cannot use it.
 - It uses plain HTTP. Someone who can record the traffic can see the pictures and reuse a login, so use it only on a network
   you trust and don't open it to the internet.
-- The number of viewers on the page only counts up. It shows how many streams were opened since the start.
-- A picture that does not fit into one network buffer ends the stream. Choose a lower resolution if that happens.
+- Every viewer gets separate pictures, so more viewers or a higher resolution mean fewer pictures per second. The speed was not
+  measured.

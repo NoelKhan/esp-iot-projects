@@ -8,6 +8,7 @@
 #include "esp_camera.h"
 #include <WiFi.h>
 #include "ESPAsyncWebServer.h"
+#include <memory>
 #include <ArduinoJson.h>
 
 // ============ CONFIGURATION ============
@@ -168,6 +169,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
   <div class="toast" id="toast">Copied!</div>
   
   <script>
+    const CHANGE = { method: 'POST', headers: { 'X-Web-UI': '1' } };  // For requests that change something
     let scanning = false;
     let lastResult = '';
     let canvas, ctx;
@@ -316,7 +318,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
     
     async function toggleFlash() {
-      await fetch('/flash');
+      await fetch('/flash', CHANGE);
     }
     
     async function clearHistory() {
@@ -374,39 +376,62 @@ bool initCamera() {
   return esp_camera_init(&config) == ESP_OK;
 }
 
-// ============ MJPEG STREAM ============
-#define PART_BOUNDARY "123456789000000000000987654321"
-static const char* STREAM_CONTENT_TYPE = "multipart/x-mixed-replace;boundary=" PART_BOUNDARY;
-static const char* STREAM_BOUNDARY = "\r\n--" PART_BOUNDARY "\r\n";
-static const char* STREAM_PART = "Content-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n";
+// ============ PICTURES ============
+// A copy of the current picture. The camera gets its own memory back at once, because sending takes longer
+struct Photo {
+  std::shared_ptr<uint8_t> data;
+  size_t len = 0;
+};
 
-void handleStream(AsyncWebServerRequest *request) {
-  AsyncWebServerResponse *response = request->beginChunkedResponse(STREAM_CONTENT_TYPE,
-    [](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
-      camera_fb_t *fb = esp_camera_fb_get();
-      if (!fb) return 0;
-      
-      char header[64];
-      size_t headerLen = snprintf(header, sizeof(header), STREAM_PART, fb->len);
-      size_t boundaryLen = strlen(STREAM_BOUNDARY);
-      size_t totalLen = boundaryLen + headerLen + fb->len;
-      
-      if (totalLen > maxLen) {
-        esp_camera_fb_return(fb);
-        return 0;
+Photo grabPhoto() {
+  Photo photo;
+  camera_fb_t *fb = esp_camera_fb_get();
+  if (!fb) return photo;
+  
+  uint8_t *copy = (uint8_t *)(psramFound() ? ps_malloc(fb->len) : malloc(fb->len));
+  if (copy) {
+    memcpy(copy, fb->buf, fb->len);
+    photo.data = std::shared_ptr<uint8_t>(copy, free);
+    photo.len = fb->len;
+  }
+  esp_camera_fb_return(fb);
+  return photo;
+}
+
+// Sends pictures one after the other until the viewer leaves. The server asks for a few KB at a time, so a picture goes
+// out in many pieces
+struct VideoStream {
+  Photo photo;
+  String header;
+  size_t sent = 0;  // Of the header and the picture together
+};
+
+void sendStream(AsyncWebServerRequest *request) {
+  auto stream = std::make_shared<VideoStream>();
+  request->send(request->beginChunkedResponse("multipart/x-mixed-replace; boundary=frame",
+    [stream](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
+      if (stream->sent == stream->header.length() + stream->photo.len) {
+        stream->photo = Photo();  // Free the last picture before taking the next one
+        stream->header = "";
+        stream->sent = 0;
+        stream->photo = grabPhoto();
+        if (!stream->photo.data) return RESPONSE_TRY_AGAIN;
+        stream->header = "\r\n--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + String(stream->photo.len) + "\r\n\r\n";
       }
       
-      memcpy(buffer, STREAM_BOUNDARY, boundaryLen);
-      memcpy(buffer + boundaryLen, header, headerLen);
-      memcpy(buffer + boundaryLen + headerLen, fb->buf, fb->len);
-      
-      esp_camera_fb_return(fb);
-      return totalLen;
-    }
-  );
-  
-  response->addHeader("Access-Control-Allow-Origin", "*");
-  request->send(response);
+      size_t headerLen = stream->header.length();
+      size_t n;
+      if (stream->sent < headerLen) {
+        n = min(maxLen, headerLen - stream->sent);
+        memcpy(buffer, stream->header.c_str() + stream->sent, n);
+      } else {
+        size_t from = stream->sent - headerLen;
+        n = min(maxLen, stream->photo.len - from);
+        memcpy(buffer, stream->photo.data.get() + from, n);
+      }
+      stream->sent += n;
+      return n;
+    }));
 }
 
 // ============ API HANDLERS ============
@@ -492,11 +517,11 @@ void setup() {
     request->send_P(200, "text/html", INDEX_HTML);
   });
   
-  server.on("/stream.mjpg", HTTP_GET, handleStream);
+  server.on("/stream.mjpg", HTTP_GET, sendStream);
   server.on("/history", HTTP_GET, handleHistoryGet);
   server.on("/history", HTTP_DELETE, handleHistoryDelete);
   server.on("/stats", HTTP_GET, handleStats);
-  server.on("/flash", HTTP_GET, handleFlash);
+  server.on("/flash", HTTP_POST, handleFlash);
   
   server.onRequestBody([](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
     if (request->url() == "/history" && request->method() == HTTP_POST && whyRefused(request) == 0) {
