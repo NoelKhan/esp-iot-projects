@@ -3,7 +3,7 @@
 Sends photos to one Telegram chat, on request or when a PIR sensor triggers.
 
 **Status: compiles, not tested on hardware.** The `esp32cam` environment (`esp32cam`) compiled and linked on
-2026-12-23 with PlatformIO 6.2.0 and `espressif32` 6.13.0. It has not been run on a board or in
+2026-12-24 with PlatformIO 6.2.0 and `espressif32` 6.13.0. It has not been run on a board or in
 a simulator.
 
 ## What it does
@@ -38,3 +38,6 @@ Libraries, installed by PlatformIO: `witnessmenow/UniversalTelegramBot@^1.3.0`, 
 
 - The token sits in the firmware in plain text.
 - `/hd` needs a board with PSRAM.
+- Messages of more than about 3,400 characters are not read, or fewer with emoji. A command sent as a reply also counts
+  the message it replies to. The bot tells you if yours was skipped. Commands behind one can arrive half a minute late or
+  more.

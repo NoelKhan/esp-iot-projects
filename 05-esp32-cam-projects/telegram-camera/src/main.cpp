@@ -196,6 +196,7 @@ void handleMessages(int numMessages) {
     }
     else if (text == "/motion") {
       motionAlerts = !motionAlerts;
+      motionDetected = false;  // Motion from before does not count
       bot.sendMessage(chatId, motionAlerts ? "🚨 Motion alerts: ON" : "🚨 Motion alerts: OFF", "");
     }
     else if (text == "/status") {
@@ -225,6 +226,37 @@ void handleMessages(int numMessages) {
 }
 
 // ============ MOTION ISR ============
+// The library cannot read a very long message, and then never gets past it. Everything behind it would wait too.
+// If the same message is still unread on 5 checks, it is skipped. Fewer could be a bad connection.
+// Returns true if a message is waiting.
+bool skipUnreadableMessage() {
+  static long waitingId = 0;
+  static int timesSeen = 0;
+  String answer = bot.sendGetToTelegram(
+      bot.buildCommand("getUpdates?offset=" + String(bot.last_message_received + 1) + "&limit=1"));
+  client.stop();  // The rest of a long answer must not end up in the next one
+  
+  int found = answer.indexOf("\"update_id\":");
+  if (found < 0) {
+    waitingId = 0;
+    return false;
+  }
+  long id = answer.substring(found + 12).toInt();
+  timesSeen = id == waitingId ? timesSeen + 1 : 1;
+  waitingId = id;
+  if (id > 0 && timesSeen >= 5) {
+    bot.last_message_received = id;
+    Serial.println("⚠️ Skipped a message that is too long to read");
+    
+    // The chat comes before the text, so it is in the part that was read. An ID can be too long for a number here.
+    int chat = answer.indexOf("\"chat\":{\"id\":");
+    if (chat >= 0 && answer.substring(chat + 13, answer.indexOf(",", chat)) == CHAT_ID) {
+      bot.sendMessage(CHAT_ID, "⚠️ Your message was too long to read. Send commands as a new message, not as a reply.", "");
+    }
+  }
+  return true;
+}
+
 void IRAM_ATTR motionISR() {
   motionDetected = true;
 }
@@ -263,6 +295,8 @@ void setup() {
   }
   Serial.printf("\n✅ Connected! IP: %s\n", WiFi.localIP().toString().c_str());
   
+  bot.maxMessageLength = 4000;  // The default of 1500 is too short for a command sent as a reply to a longer message
+  
   // Setup HTTPS client
   client.setCACert(TELEGRAM_CERTIFICATE_ROOT);
   
@@ -289,7 +323,15 @@ void loop() {
   // Check for new messages
   unsigned long now = millis();
   if (now - lastCheck > CHECK_INTERVAL) {
+    static int emptyPolls = 0;
     int numMessages = bot.getUpdates(bot.last_message_received + 1);
+    
+    if (numMessages) {
+      emptyPolls = 0;
+    } else if (++emptyPolls >= 10) {
+      // While something is waiting, check again after the next poll
+      emptyPolls = skipUnreadableMessage() ? 9 : 0;
+    }
     
     while (numMessages) {
       handleMessages(numMessages);
