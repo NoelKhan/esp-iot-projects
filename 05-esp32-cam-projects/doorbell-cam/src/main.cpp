@@ -10,7 +10,9 @@
 #include "ESPAsyncWebServer.h"
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
+#include <atomic>
 #include <memory>
+#include <mutex>
 
 // ============ CONFIGURATION ============
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
@@ -47,6 +49,12 @@ AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
 
 volatile bool buttonPressed = false;
+
+// The web server only asks. loop() takes the photo and sends the message, because that can take seconds.
+std::atomic<bool> ringRequested(false);
+std::atomic<bool> captureRequested(false);
+std::mutex dataMutex;  // For lastRingTime and recentCaptures, which loop() and the web server share
+
 unsigned long lastRing = 0;
 const unsigned long RING_COOLDOWN = 5000;
 
@@ -158,6 +166,8 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       if (data.type === 'ring') {
         showRingAlert();
         loadCaptures();
+      } else if (data.type === 'captured') {
+        loadCaptures();
       } else if (data.type === 'status') {
         document.getElementById('total-rings').textContent = data.totalRings;
         document.getElementById('last-ring').textContent = data.lastRing;
@@ -181,7 +191,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
     
     function capturePhoto() {
-      fetch('/api/capture').then(loadCaptures);
+      fetch('/api/capture');  // The board sends 'captured' when the photo is ready
     }
     
     function loadCaptures() {
@@ -300,8 +310,11 @@ void captureVisitor() {
   if (!photo.data) return;
   
   // Replaces (and frees) the oldest capture
-  recentCaptures[captureIndex] = photo;
-  captureIndex = (captureIndex + 1) % MAX_CAPTURES;
+  {
+    std::lock_guard<std::mutex> lock(dataMutex);
+    recentCaptures[captureIndex] = photo;
+    captureIndex = (captureIndex + 1) % MAX_CAPTURES;
+  }
   
   Serial.println("📸 Visitor captured!");
 }
@@ -330,13 +343,18 @@ void handleDoorbellRing() {
   totalRings++;
   
   // Update last ring time
+  String ringTime;
   struct tm timeinfo;
   if (getLocalTime(&timeinfo)) {
     char buf[32];
     strftime(buf, sizeof(buf), "%H:%M:%S", &timeinfo);
-    lastRingTime = String(buf);
+    ringTime = String(buf);
   } else {
-    lastRingTime = String(now / 1000) + "s ago";
+    ringTime = String(now / 1000) + "s after start";
+  }
+  {
+    std::lock_guard<std::mutex> lock(dataMutex);
+    lastRingTime = ringTime;
   }
   
   Serial.println("🔔 DOORBELL RING!");
@@ -347,7 +365,7 @@ void handleDoorbellRing() {
   // Broadcast to websocket clients
   StaticJsonDocument<128> doc;
   doc["type"] = "ring";
-  doc["time"] = lastRingTime;
+  doc["time"] = ringTime;
   String json;
   serializeJson(doc, json);
   ws.textAll(json);
@@ -372,7 +390,10 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
       StaticJsonDocument<128> resp;
       resp["type"] = "status";
       resp["totalRings"] = totalRings;
-      resp["lastRing"] = lastRingTime;
+      {
+        std::lock_guard<std::mutex> lock(dataMutex);
+        resp["lastRing"] = lastRingTime;
+      }
       resp["rssi"] = WiFi.RSSI();
       
       String json;
@@ -430,20 +451,23 @@ void setup() {
   });
   
   server.on("/api/test-ring", HTTP_GET, [](AsyncWebServerRequest *request) {
-    handleDoorbellRing();
-    request->send(200);
+    ringRequested = true;
+    request->send(202);
   });
   
   server.on("/api/capture", HTTP_GET, [](AsyncWebServerRequest *request) {
-    captureVisitor();
-    request->send(200);
+    captureRequested = true;
+    request->send(202);
   });
   
   server.on("/api/captures", HTTP_GET, [](AsyncWebServerRequest *request) {
     String json = "{\"captures\":[";
     int count = 0;
-    for (int i = 0; i < MAX_CAPTURES; i++) {
-      if (recentCaptures[i].data) count++;
+    {
+      std::lock_guard<std::mutex> lock(dataMutex);
+      for (int i = 0; i < MAX_CAPTURES; i++) {
+        if (recentCaptures[i].data) count++;
+      }
     }
     for (int i = 0; i < count; i++) {
       if (i > 0) json += ",";
@@ -457,7 +481,12 @@ void setup() {
   server.on("^\\/capture\\/(\\d+)$", HTTP_GET, [](AsyncWebServerRequest *request) {
     int idx = request->pathArg(0).toInt();
     if (idx >= 0 && idx < MAX_CAPTURES) {
-      sendPhoto(request, recentCaptures[idx]);
+      Photo photo;
+      {
+        std::lock_guard<std::mutex> lock(dataMutex);
+        photo = recentCaptures[idx];
+      }
+      sendPhoto(request, photo);
     } else {
       request->send(404);
     }
@@ -470,10 +499,17 @@ void setup() {
 }
 
 void loop() {
-  // Check button press
+  // Button on the door or on the page
+  bool ring = ringRequested.exchange(false);
   if (buttonPressed) {
     buttonPressed = false;
-    handleDoorbellRing();
+    ring = true;
+  }
+  if (ring) handleDoorbellRing();
+  
+  if (captureRequested.exchange(false)) {
+    captureVisitor();
+    ws.textAll("{\"type\":\"captured\"}");
   }
   
   ws.cleanupClients();

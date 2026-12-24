@@ -3,7 +3,7 @@
 A button press takes a photo, alerts open browser pages and posts to a webhook. A web page shows the camera and the last five photos.
 
 **Status: compiles, not tested on hardware.** The `esp32cam` environment (`esp32cam`) compiled and linked on
-2026-12-23 with PlatformIO 6.2.0 and `espressif32` 6.13.0. It has not been run on a board or in
+2026-12-25 with PlatformIO 6.2.0 and `espressif32` 6.13.0. It has not been run on a board or in
 a simulator.
 
 ## What it does
