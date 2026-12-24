@@ -158,9 +158,16 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
   </div>
   
   <script>
-    const ws = new WebSocket('ws://' + location.host + '/ws');
+    let ws;
     
-    ws.onmessage = (event) => {
+    function connect() {
+      ws = new WebSocket('ws://' + location.host + '/ws');
+      ws.onopen = loadCaptures;  // Photos taken while the page was not connected
+      ws.onclose = () => setTimeout(connect, 2000);
+      ws.onmessage = onMessage;
+    }
+    
+    function onMessage(event) {
       const data = JSON.parse(event.data);
       
       if (data.type === 'ring') {
@@ -173,7 +180,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         document.getElementById('last-ring').textContent = data.lastRing;
         document.getElementById('wifi-signal').textContent = data.rssi + ' dBm';
       }
-    };
+    }
     
     function showRingAlert() {
       const alert = document.getElementById('ring-alert');
@@ -216,10 +223,11 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     
     // Initial load
     loadCaptures();
+    connect();
     
     // Poll status
     setInterval(() => {
-      ws.send(JSON.stringify({type: 'status'}));
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type: 'status'}));
     }, 5000);
   </script>
 </body>

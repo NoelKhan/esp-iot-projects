@@ -116,6 +116,7 @@ void sendNotification() {
   }
   #ifdef ESP32
     if (secure) secureClient.setCACert(WEBHOOK_CA);
+    secureClient.setHandshakeTimeout(10);  // Seconds. The default is two minutes
   #else
     BearSSL::X509List authority(WEBHOOK_CA);
     secureClient.setTrustAnchors(&authority);
@@ -131,12 +132,12 @@ void sendNotification() {
   
   if (httpCode > 0) {
     Serial.printf("   Response: %d\n", httpCode);
-    lastNotificationTime = millis();
   } else {
     Serial.printf("   Error: %s\n", http.errorToString(httpCode).c_str());
   }
   
   http.end();
+  lastNotificationTime = millis();  // After a failure too: the message may have arrived, and each try stops the sensor
 }
 
 // ============ MOTION HANDLING ============

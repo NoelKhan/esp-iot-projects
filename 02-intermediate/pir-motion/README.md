@@ -38,7 +38,8 @@ Libraries, installed by PlatformIO: `esp32async/ESPAsyncWebServer`, `esp32async/
 ## Limits
 
 - It needs Wi-Fi and the time from the internet to start, and then warms up for 30 seconds.
-- Motion is not noticed while a message is being sent, which can take some seconds if the server does not answer.
+- Motion is not noticed while a message is being sent, which can take up to about 20 seconds if the server does not
+  answer. A message that failed is not sent again.
 - The page has no login: anyone on the same network can see when there was motion.
 - Counts and events are lost at a restart.
 - The webhook address, with any key in it, is stored in the firmware in plain text.
