@@ -1,83 +1,54 @@
-# 🔧 Secure Ota
+# Secure OTA
 
-ESP32/ESP8266 Secure Ota project with PlatformIO
+Checks your server for new firmware at every start and installs it only if you signed it.
 
-## 📋 Overview
+**Status: compiles, not tested on hardware.** The `esp32` environment compiled and linked on 2026-12-24. The checks below were tested on a
+computer with a simulated board and real signatures. It has not
+been run on a real board, and the other environments in `platformio.ini` were not built.
 
-**Category**: 04 Security Projects
+## What it does
 
-### Features
+- Downloads only over HTTPS, and only from a server whose certificate matches `ROOT_CA`
+- Installs only firmware signed with your key (ECDSA P-256). The signature covers the version, the size and the SHA-256
+  of the file
+- Installs only a higher version, so old firmware with known bugs cannot be put back
+- Keeps new firmware only if it reaches Wi-Fi within a minute of its first start. If not, or if it crashes or loses
+  power before that, the board goes back to the old one. It tries the same version 3 times, then waits for a higher one
 
-- ✅ Web Dashboard
-- ✅ MQTT Support
-- ✅ OTA Updates
+## Set up
 
-## 🎯 Supported Boards
+1. Make a key pair. Keep `ota-key.pem` private and out of git: whoever has it can sign firmware.
 
-- `esp32` - ESP32 DevKit
-- `esp32s3` - ESP32-S3
-- `esp32c5` - ESP32-C5 (WiFi 6)
-- `esp32cam` - ESP32-CAM
-- `esp8266` - ESP8266 (NodeMCU)
-
-## 🚀 Quick Start
-
-### Prerequisites
-
-- [PlatformIO IDE](https://platformio.org/install/ide)
-- USB cable for programming
-
-### Installation
-
-1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
+   ```bash
+   openssl ecparam -name prime256v1 -genkey -noout -out ota-key.pem
    ```
 
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+   ```bash
+   openssl ec -in ota-key.pem -pubout
+   ```
 
-## 🌐 Web Interface
+2. In `src/main.cpp`, set the Wi-Fi details, `VERSION_URL`, `ROOT_CA` (your server's CA certificate) and `PUBLIC_KEY`
+   (the text the second command printed).
+3. Flash it once over USB.
 
-After uploading, open Serial Monitor to see the device IP address, then:
-1. Connect to the same WiFi network
-2. Open browser to `http://[device-ip]`
-3. Use the web dashboard to control the device
+## Release an update
 
-## 📁 Project Structure
+1. Raise `FIRMWARE_VERSION`, for example to `1.1.0`, and run `pio run`.
+2. Sign the file, with the same version and the address it will have:
 
-```
-secure-ota/
-├── platformio.ini    # Build configuration
-├── src/
-│   └── main.cpp      # Main application code
-└── README.md         # This file
-```
+   ```bash
+   ./make-update.sh .pio/build/esp32/firmware.bin 1.1.0 https://your-server.com/firmware/1.1.0.bin ota-key.pem > version.json
+   ```
 
-## 🛠️ Build Commands
+3. Put the `.bin` file and `version.json` on your server. Boards install it at their next start.
 
-```bash
-# Build for default board
-pio run
+Libraries, installed by PlatformIO: `bblanchon/ArduinoJson`.
 
-# Build for specific board
-pio run -e esp32
-pio run -e esp32cam
+## Limits
 
-# Upload firmware
-pio run -t upload
-
-# Clean build files
-pio run -t clean
-
-# Serial monitor
-pio device monitor
-```
-
-## 📖 License
-
-MIT License - See LICENSE for details.
+- Only the update is protected. Someone who holds the board can read its flash, Wi-Fi password included, or flash it over
+  USB. That needs the ESP32's own secure boot and flash encryption, which this sketch does not set up.
+- If you lose the private key or the server changes to another CA, boards can only be updated over USB.
+- The certificate's expiry date is not checked.
+- A running board looks for updates every hour, but installs one only after a restart.
+- The self-test only checks Wi-Fi. Add your own tests in `setup()`.

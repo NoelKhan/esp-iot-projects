@@ -6,6 +6,7 @@
 
 #include <Arduino.h>
 #include <PubSubClient.h>
+#include <atomic>
 
 #ifdef ESP32
   #include <WiFi.h>
@@ -37,6 +38,7 @@ const char* MQTT_TOPIC = "home/smoke";
 
 // Alert settings
 #define ALERT_INTERVAL 5000       // Time between alerts (ms)
+#define RECONNECT_INTERVAL 30000  // Time between tries to reach the MQTT broker (ms)
 #define WARMUP_TIME 60000         // Sensor warmup time (ms)
 
 // ============ GLOBALS ============
@@ -44,19 +46,19 @@ WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
 
 int rawValue = 0;
-int smoothedValue = 0;
-int baselineValue = 0;
+std::atomic<int> smoothedValue(0);
+std::atomic<int> baselineValue(0);
 
 enum AlertLevel {
   LEVEL_CLEAR,
   LEVEL_WARNING,
   LEVEL_DANGER
 };
-AlertLevel currentAlert = LEVEL_CLEAR;
+std::atomic<AlertLevel> currentAlert(LEVEL_CLEAR);
 
-bool sensorReady = false;
+std::atomic<bool> sensorReady(false);
 unsigned long lastAlert = 0;
-unsigned long alertCount = 0;
+std::atomic<unsigned long> alertCount(0);
 
 // ============ SENSOR READING ============
 // Prototypes (Arduino generates these for .ino sketches)
@@ -67,8 +69,8 @@ void stopAlarm();
 void setLED(AlertLevel level);
 AlertLevel checkAlertLevel(int value);
 void handleAlert(AlertLevel level);
-void publishMQTT(const char* status, int value);
-void connectMQTT();
+bool publishMQTT(AlertLevel level);
+void updateNetwork();
 
 int readSensor() {
   // Take average of multiple readings
@@ -79,8 +81,11 @@ int readSensor() {
   }
   rawValue = sum / 10;
   
-  // Exponential smoothing
-  smoothedValue = (smoothedValue * 0.9) + (rawValue * 0.1);
+  // Exponential smoothing. Kept as a float, so it does not stop short of the reading
+  static float smoothed = -1;
+  if (smoothed < 0) smoothed = rawValue;
+  smoothed = smoothed * 0.9 + rawValue * 0.1;
+  smoothedValue = (int)(smoothed + 0.5);
   
   return smoothedValue;
 }
@@ -95,7 +100,7 @@ void calibrateBaseline() {
   }
   
   baselineValue = sum / 50;
-  Serial.printf("   Baseline: %d\n", baselineValue);
+  Serial.printf("   Baseline: %d\n", baselineValue.load());
 }
 
 // ============ ALERT SYSTEM ============
@@ -141,25 +146,23 @@ AlertLevel checkAlertLevel(int value) {
 void handleAlert(AlertLevel level) {
   // State changed
   if (level != currentAlert) {
-    currentAlert = level;
+    currentAlert = level;  // updateNetwork() sends it
+    stopAlarm();           // The steady tone of the level before must not go on
+    lastAlert = millis() - ALERT_INTERVAL - 1;
     
     switch (level) {
       case LEVEL_CLEAR:
         Serial.println("✅ Air quality: CLEAR");
-        stopAlarm();
-        publishMQTT("clear", smoothedValue);
         break;
         
       case LEVEL_WARNING:
         Serial.println("⚠️ WARNING: Smoke detected!");
         alertCount++;
-        publishMQTT("warning", smoothedValue);
         break;
         
       case LEVEL_DANGER:
         Serial.println("🚨 DANGER: High gas/smoke level!");
         alertCount++;
-        publishMQTT("danger", smoothedValue);
         break;
     }
   }
@@ -180,33 +183,57 @@ void handleAlert(AlertLevel level) {
 }
 
 // ============ MQTT ============
-void publishMQTT(const char* status, int value) {
-  if (!mqtt.connected()) return;
-  
+bool publishMQTT(AlertLevel level) {
+  const char* status = level == LEVEL_DANGER ? "danger" : level == LEVEL_WARNING ? "warning" : "clear";
   String payload = "{";
   payload += "\"status\":\"" + String(status) + "\",";
-  payload += "\"value\":" + String(value) + ",";
-  payload += "\"baseline\":" + String(baselineValue) + ",";
-  payload += "\"alerts\":" + String(alertCount);
+  payload += "\"value\":" + String(smoothedValue.load()) + ",";
+  payload += "\"baseline\":" + String(baselineValue.load()) + ",";
+  payload += "\"alerts\":" + String(alertCount.load());
   payload += "}";
   
-  mqtt.publish(MQTT_TOPIC, payload.c_str());
+  if (!mqtt.publish(MQTT_TOPIC, payload.c_str())) return false;
   Serial.println("📤 MQTT: " + payload);
+  return true;
 }
 
-void connectMQTT() {
+// Keeps the connections up and sends the alert level after each change and each new connection.
+// Connecting can take many seconds. On an ESP32 this runs in its own task, so the sensor is still read meanwhile.
+void updateNetwork() {
+  static bool wasConnected = false;
+  static bool tried = false;
+  static unsigned long lastTry = 0;
+  static int sentLevel = -1;
+  
   if (strlen(MQTT_BROKER) == 0) return;
   
-  while (!mqtt.connected()) {
-    Serial.print("🔗 Connecting to MQTT...");
-    if (mqtt.connect("SmokeDetector")) {
-      Serial.println(" OK");
-    } else {
-      Serial.println(" failed");
-      delay(5000);
-    }
+  if (!mqtt.connected()) {
+    if (wasConnected) Serial.println("⚠️ MQTT connection lost");
+    wasConnected = false;
+    sentLevel = -1;
+    if (WiFi.status() != WL_CONNECTED) return;
+    if (tried && millis() - lastTry < RECONNECT_INTERVAL) return;
+    tried = true;
+    bool ok = mqtt.connect("SmokeDetector");
+    lastTry = millis();
+    Serial.println(ok ? "🔗 MQTT connected" : "⚠️ MQTT not reachable, trying again later");
+    if (!ok) return;
+  }
+  wasConnected = true;
+  mqtt.loop();
+  
+  AlertLevel level = currentAlert;
+  if (sensorReady && level != sentLevel && publishMQTT(level)) sentLevel = level;
+}
+
+#ifdef ESP32
+void networkTask(void*) {
+  for (;;) {
+    updateNetwork();
+    delay(100);
   }
 }
+#endif
 
 // ============ SETUP ============
 void setup() {
@@ -222,20 +249,13 @@ void setup() {
   pinMode(BUZZER_PIN, OUTPUT);
   pinMode(LED_PIN, OUTPUT);
   
-  // Connect WiFi
-  Serial.print("Connecting to WiFi");
+  // Wi-Fi and MQTT only pass the alert on. The alarm works without them, so nothing here waits.
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
-  }
-  Serial.println("\n✅ Connected: " + WiFi.localIP().toString());
-  
-  // Setup MQTT
-  if (strlen(MQTT_BROKER) > 0) {
-    mqtt.setServer(MQTT_BROKER, MQTT_PORT);
-    connectMQTT();
-  }
+  mqtt.setServer(MQTT_BROKER, MQTT_PORT);
+  mqtt.setSocketTimeout(5);
+#ifdef ESP32
+  xTaskCreate(networkTask, "network", 8192, nullptr, 1, nullptr);
+#endif
   
   // Sensor warmup
   Serial.println("\n⏳ Sensor warming up (60 seconds)...");
@@ -271,11 +291,9 @@ void setup() {
 
 // ============ LOOP ============
 void loop() {
-  // Maintain MQTT connection
-  if (strlen(MQTT_BROKER) > 0) {
-    if (!mqtt.connected()) connectMQTT();
-    mqtt.loop();
-  }
+#ifndef ESP32
+  updateNetwork();  // No second task here: the sensor waits while this connects
+#endif
   
   if (!sensorReady) return;
   
@@ -296,7 +314,7 @@ void loop() {
     // Serial output
     const char* levelStr[] = {"CLEAR", "WARNING", "DANGER"};
     Serial.printf("💨 Value: %d (smooth: %d) | Level: %s | Digital: %s\n",
-                  rawValue, smoothedValue, levelStr[level],
+                  rawValue, smoothedValue.load(), levelStr[level],
                   digitalTriggered ? "TRIGGERED" : "ok");
   }
   
@@ -317,9 +335,9 @@ void loop() {
     }
     else if (cmd == "status") {
       Serial.println("\n📊 Status:");
-      Serial.printf("   Current: %d\n", smoothedValue);
-      Serial.printf("   Baseline: %d\n", baselineValue);
-      Serial.printf("   Alert count: %lu\n\n", alertCount);
+      Serial.printf("   Current: %d\n", smoothedValue.load());
+      Serial.printf("   Baseline: %d\n", baselineValue.load());
+      Serial.printf("   Alert count: %lu\n\n", alertCount.load());
     }
     else if (cmd == "reset") {
       alertCount = 0;

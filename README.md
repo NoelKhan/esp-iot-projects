@@ -183,7 +183,7 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 
 | Project                                            | What it does           |
 | -------------------------------------------------- | ---------------------- |
-| [secure-ota](04-security-projects/secure-ota/)     | Encrypted OTA updates  |
+| [secure-ota](04-security-projects/secure-ota/)     | Signed updates (HTTPS) |
 | [wifi-scanner](04-security-projects/wifi-scanner/) | Network discovery tool |
 
 ### Cloud integration (`05-cloud-integration/`)

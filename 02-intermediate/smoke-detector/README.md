@@ -3,14 +3,15 @@
 Reads an MQ-2 or MQ-135 module, sounds a buzzer above a threshold and publishes the change over MQTT. It is a learning sketch, not a certified alarm: do not rely on it for safety.
 
 **Status: compiles, not tested on hardware.** The `esp32` environment (`esp32dev`) compiled and linked on
-2026-12-23 with PlatformIO 6.2.0 and `espressif32` 6.13.0. It has not been run on a board or in
+2026-12-24 with PlatformIO 6.2.0 and `espressif32` 6.13.0. It has not been run on a board or in
 a simulator, and the other environments in `platformio.ini` were not built.
 
 ## What it does
 
 - Averages and smooths the analog reading
 - Warning above 2000 and danger above 2500 (raw ADC counts)
-- Publishes status changes to `home/smoke`
+- Sends each status change to `home/smoke`, and the current status after each new connection
+- Reads the sensor and sounds the alarm without Wi-Fi or the broker too
 - Serial commands: `calibrate`, `test`, `status`, `reset`
 
 ## Parts and wiring
@@ -40,6 +41,8 @@ Libraries, installed by PlatformIO: `knolleary/PubSubClient@^2.8`, `esp32async/E
 
 - `calibrate` only records a baseline for the status output and the MQTT message. It does not change the alarm thresholds.
 - The module's DO pin is only printed. It does not trigger the alarm.
-- It warms up for 60 seconds and does not monitor until that is over.
-- Without Wi-Fi, or while the broker is unreachable, it waits in a loop and does not monitor.
+- It warms up for 60 seconds and calibrates for 5 more, and does not monitor until that is over. It also does not monitor
+  for 5 seconds during `calibrate`.
+- An unplugged sensor can read as clean air. Nothing warns you about that.
+- A warning that comes and goes while the broker is unreachable is not sent later. Only the current status is.
 - It cannot tell gases apart; the two levels are two thresholds on one reading.
