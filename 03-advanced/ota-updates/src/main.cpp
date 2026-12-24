@@ -17,12 +17,14 @@
 
 #include <ESPAsyncWebServer.h>
 #include <ArduinoOTA.h>
+#include <atomic>
 
 // ============ CONFIGURATION ============
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 const char* OTA_HOSTNAME = "esp32-ota";
-const char* OTA_PASSWORD = "changeme";  // Change this!
+const char* OTA_USER = "admin";
+const char* OTA_PASSWORD = "changeme";  // At least 8 characters. Updates stay off until you change this
 
 #define LED_PIN 2
 
@@ -32,6 +34,34 @@ const char* BUILD_DATE = __DATE__ " " __TIME__;
 
 // ============ GLOBALS ============
 AsyncWebServer server(80);
+std::atomic<bool> restartRequested(false);  // Set by the web server, carried out by loop()
+
+// ============ ACCESS ============
+bool passwordIsSet() {
+  return strcmp(OTA_PASSWORD, "changeme") != 0 && strlen(OTA_PASSWORD) >= 8;
+}
+
+// Returns 0 if the request may go on, otherwise the HTTP code to refuse it with.
+// Requests that change something also need the X-OTA header. Another website cannot add it, so it cannot use a
+// login that the browser remembers.
+int whyRefused(AsyncWebServerRequest *request, bool changesSomething) {
+  if (!passwordIsSet()) return 403;
+  if (!request->authenticate(OTA_USER, OTA_PASSWORD)) return 401;
+  if (changesSomething && !request->hasHeader("X-OTA")) return 403;
+  return 0;
+}
+
+// Answers a refused request. Returns false if the request may go on.
+bool refuse(AsyncWebServerRequest *request, bool changesSomething) {
+  int code = whyRefused(request, changesSomething);
+  if (code == 401) {
+    request->requestAuthentication();
+  } else if (code != 0) {
+    request->send(code, "text/plain", passwordIsSet() ? "Use the web page for this."
+        : "Updates are off. Set your own OTA_PASSWORD (8 characters or more) in src/main.cpp and upload over USB.");
+  }
+  return code != 0;
+}
 
 // ============ WEB INTERFACE ============
 const char index_html[] PROGMEM = R"rawliteral(
@@ -153,15 +183,17 @@ const char index_html[] PROGMEM = R"rawliteral(
       };
       
       xhr.open('POST', '/update');
+      xhr.setRequestHeader('X-OTA', '1');
       xhr.send(formData);
     }
     
     function reboot() {
       if (confirm('Reboot device?')) {
         showStatus('🔄 Rebooting...', 'warning');
-        fetch('/api/reboot').then(() => {
+        fetch('/api/reboot', { method: 'POST', headers: { 'X-OTA': '1' } }).then(r => {
+          if (!r.ok) throw new Error();
           setTimeout(() => location.reload(), 5000);
-        });
+        }).catch(() => showStatus('❌ Reboot failed', 'error'));
       }
     }
     
@@ -176,6 +208,10 @@ const char index_html[] PROGMEM = R"rawliteral(
 
 // ============ OTA HANDLERS ============
 void setupArduinoOTA() {
+  if (!passwordIsSet()) {
+    Serial.println("⚠️ Updates are off: set your own OTA_PASSWORD (8 characters or more)");
+    return;
+  }
   ArduinoOTA.setHostname(OTA_HOSTNAME);
   ArduinoOTA.setPassword(OTA_PASSWORD);
   
@@ -210,12 +246,52 @@ void setupArduinoOTA() {
 }
 
 // ============ WEB SERVER ============
+AsyncWebServerRequest *uploader = nullptr;  // The request that is sending firmware now
+bool uploadDone = false;
+
+void handleUpload(AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool final) {
+  if (index == 0 && uploader == nullptr && len > 0) {
+    if (whyRefused(request, true) != 0) return;  // Answered when the request is complete
+    if (!Update.begin((ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000)) {
+      Update.printError(Serial);
+      return;
+    }
+    Serial.printf("📤 Update Start: %s\n", filename.c_str());
+    uploader = request;
+    uploadDone = false;
+    request->onDisconnect([request]() {
+      if (uploader != request) return;
+      uploader = nullptr;
+      if (uploadDone) return;
+      Serial.println("❌ Upload broke off");
+      #ifdef ESP32
+        Update.abort();
+      #else
+        Update.end();
+      #endif
+    });
+  }
+  if (request != uploader || uploadDone || Update.hasError()) return;
+  
+  if (Update.write(data, len) != len) {
+    Update.printError(Serial);
+    return;
+  }
+  if (final) {
+    uploadDone = Update.end(true);
+    if (uploadDone) Serial.printf("✅ Update Success: %u bytes\n", (unsigned)(index + len));
+    else Update.printError(Serial);
+  }
+}
+
 void setupWebServer() {
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
+    if (refuse(request, false)) return;
     request->send(200, "text/html", index_html);
   });
   
   server.on("/api/info", HTTP_GET, [](AsyncWebServerRequest *request){
+    if (refuse(request, false)) return;
     String json = "{";
     json += "\"version\":\"" + String(FIRMWARE_VERSION) + "\",";
     json += "\"build\":\"" + String(BUILD_DATE) + "\",";
@@ -226,41 +302,21 @@ void setupWebServer() {
     request->send(200, "application/json", json);
   });
   
-  server.on("/api/reboot", HTTP_GET, [](AsyncWebServerRequest *request){
+  server.on("/api/reboot", HTTP_POST, [](AsyncWebServerRequest *request){
+    if (refuse(request, true)) return;
     request->send(200, "text/plain", "Rebooting...");
-    delay(1000);
-    ESP.restart();
+    restartRequested = true;
   });
   
   server.on("/update", HTTP_POST, [](AsyncWebServerRequest *request){
-    bool shouldReboot = !Update.hasError();
-    AsyncWebServerResponse *response = request->beginResponse(200, "text/plain", shouldReboot ? "OK" : "FAIL");
-    response->addHeader("Connection", "close");
-    request->send(response);
-    if (shouldReboot) {
-      delay(1000);
-      ESP.restart();
+    if (refuse(request, true)) return;
+    if (request != uploader || !uploadDone) {
+      request->send(500, "text/plain", "Nothing was installed. Serial Monitor may say why.");
+      return;
     }
-  }, [](AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool final){
-    if (!index) {
-      Serial.printf("📤 Update Start: %s\n", filename.c_str());
-      if (!Update.begin((ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000)) {
-        Update.printError(Serial);
-      }
-    }
-    if (!Update.hasError()) {
-      if (Update.write(data, len) != len) {
-        Update.printError(Serial);
-      }
-    }
-    if (final) {
-      if (Update.end(true)) {
-        Serial.printf("✅ Update Success: %uB\n", index + len);
-      } else {
-        Update.printError(Serial);
-      }
-    }
-  });
+    request->send(200, "text/plain", "OK");
+    restartRequested = true;
+  }, handleUpload);
   
   server.begin();
   Serial.println("✅ Web server started");
@@ -299,12 +355,17 @@ void setup() {
   
   Serial.println("\n📱 Web Interface: http://" + WiFi.localIP().toString());
   Serial.println("🔧 Arduino OTA: " + String(OTA_HOSTNAME) + ".local");
-  Serial.println("✅ Ready for OTA updates!\n");
+  if (passwordIsSet()) Serial.println("✅ Ready for OTA updates!\n");
 }
 
 // ============ LOOP ============
 void loop() {
-  ArduinoOTA.handle();
+  if (passwordIsSet()) ArduinoOTA.handle();
+  
+  if (restartRequested) {
+    delay(1000);  // Time for the answer to reach the browser
+    ESP.restart();
+  }
   
   // Blink LED to show running
   static unsigned long lastBlink = 0;
@@ -320,7 +381,7 @@ void loop() {
  * OTA UPDATE METHODS:
  * 
  * 1. WEB INTERFACE (Recommended):
- *    - Open http://[ESP_IP]/ in browser
+ *    - Open http://[ESP_IP]/ in browser, log in with OTA_USER and OTA_PASSWORD
  *    - Click "Choose File"
  *    - Select .bin file from:
  *      .pio/build/esp32/firmware.bin
@@ -336,7 +397,7 @@ void loop() {
  *    - Add to platformio.ini:
  *      upload_protocol = espota
  *      upload_port = [ESP_IP]
- *      upload_flags = --auth=admin123
+ *      upload_flags = --auth=[OTA_PASSWORD]
  *    - Run: pio run -t upload
  * 
  * BUILDING FIRMWARE:

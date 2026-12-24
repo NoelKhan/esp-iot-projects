@@ -1,104 +1,37 @@
-# 🔧 Ota Updates
+# OTA updates
 
-Over-The-Air (OTA) Updates
+Installs new firmware over Wi-Fi, from a web page or from PlatformIO.
 
-## 📋 Overview
+**Status: compiles, not tested on hardware.** The `esp32` environment compiled and linked on 2026-12-24. The login and upload rules were
+checked on a computer with a simulated board. It has not
+been run on a real board, and the other environments in `platformio.ini` were not built.
 
-**Category**: 03 Advanced
+## What it does
 
-### Features
+- Web page to upload a `.bin` file, see the version and restart the board
+- PlatformIO and Arduino IDE uploads over Wi-Fi (ArduinoOTA)
+- Both need `OTA_PASSWORD`. Updates stay off until you set your own, with 8 characters or more
+- An upload that breaks off, or a second one at the same time, is not installed
 
-- ✅ Web Dashboard
-- ✅ BLE Support
-- ✅ OTA Updates
+## Set up
 
-## 🎯 Supported Boards
-
-- `esp32` - ESP32 DevKit
-- `esp32s3` - ESP32-S3
-- `esp32c5` - ESP32-C5 (WiFi 6)
-- `esp32cam` - ESP32-CAM
-- `esp8266` - ESP8266 (NodeMCU)
-
-## 🚀 Quick Start
-
-### Prerequisites
-
-- [PlatformIO IDE](https://platformio.org/install/ide)
-- USB cable for programming
-
-### Installation
-
-1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
-
-## 📚 Dependencies
-
-Libraries (auto-installed by PlatformIO):
-
-- `bblanchon/ArduinoJson`
-- `; For OTA upload, uncomment and configure:`
-- `; upload_protocol`
-- `; upload_port`
-- `; upload_flags`
-- `me-no-dev/ESPAsyncWebServer`
-- `me-no-dev/AsyncTCP`
-- `me-no-dev/ESPAsyncWebServer`
-- `me-no-dev/AsyncTCP`
-- `me-no-dev/ESPAsyncWebServer`
-
-## 🔌 Pin Configuration
-
-| Pin Name | GPIO |
-|----------|------|
-| LED_PIN | GPIO 2 |
-
-## 🌐 Web Interface
-
-After uploading, open Serial Monitor to see the device IP address, then:
-1. Connect to the same WiFi network
-2. Open browser to `http://[device-ip]`
-3. Use the web dashboard to control the device
-
-## 📁 Project Structure
-
-```
-ota-updates/
-├── platformio.ini    # Build configuration
-├── src/
-│   └── main.cpp      # Main application code
-└── README.md         # This file
-```
-
-## 🛠️ Build Commands
+1. Set `WIFI_SSID`, `WIFI_PASSWORD` and `OTA_PASSWORD` in `src/main.cpp`.
+2. Flash it once over USB.
+3. Open the address from the serial monitor and log in as `admin` with that password.
+4. Choose `.pio/build/esp32/firmware.bin`.
 
 ```bash
-# Build for default board
-pio run
-
-# Build for specific board
-pio run -e esp32
-pio run -e esp32cam
-
-# Upload firmware
-pio run -t upload
-
-# Clean build files
-pio run -t clean
-
-# Serial monitor
-pio device monitor
+pio run                 # compile for esp32
+pio run -t upload       # flash
+pio device monitor      # serial output at 115200 baud
 ```
 
-## 📖 License
+Libraries, installed by PlatformIO: `esp32async/ESPAsyncWebServer`, `esp32async/AsyncTCP`, `bblanchon/ArduinoJson`.
 
-MIT License - See LICENSE for details.
+## Limits
+
+- The page uses plain HTTP. The password itself is not sent in readable form, but someone who records the traffic can
+  reuse a login and can read the firmware. Use it only on a network you trust.
+- It accepts any firmware from someone who has the password. For signed firmware see
+  [secure-ota](../../04-security-projects/secure-ota/).
+- New firmware must contain an update function too, or the next update needs USB.
