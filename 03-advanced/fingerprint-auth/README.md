@@ -6,7 +6,8 @@ Opens a relay for 5 seconds when an enrolled finger is placed on an R307 or AS60
 
 **Status: compiles, not tested on hardware.** The `esp32` and `esp32s3` environments compiled and linked on
 2026-12-24. The rules below passed a test with a simulated sensor that talks to the real sensor library, and with the
-library's real login check. The login was also tried with Chromium and curl on a PC, not with Firefox or Safari.
+library's real login check. The login and the page were also tried on a Mac with Firefox, Chromium and WebKit (the engine
+of Safari), against the sketch's own web code. They were not tried in the Safari app or on a phone.
 Nothing has been run on a real board, sensor or lock.
 
 ## What it does
