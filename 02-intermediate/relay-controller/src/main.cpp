@@ -86,6 +86,7 @@ void setRelay(int index, bool state) {
     relayOn(index, 0);
   } else {
     offs[index]++;
+    requests[index] = NO_REQUEST;  // a web ON that came just before this must not be carried out after it
     relayOff(index);
   }
 }

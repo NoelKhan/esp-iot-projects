@@ -377,7 +377,7 @@ const char index_html[] PROGMEM = R"rawliteral(
         show([d.speedA, d.speedB]);
         if (el('message').textContent === LOST) say('');
       } catch (e) {
-        if (!wanted && !stopping && !el('message').textContent) say(LOST);
+        if (!wanted && !stopping) say(LOST);  // more important than any older message
       }
     }
     

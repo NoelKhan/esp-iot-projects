@@ -202,7 +202,7 @@ async function refresh() {
     show(d.speed);
     if (el('message').textContent === LOST) say('');
   } catch (e) {
-    if (!wanted && stopping === null && !el('message').textContent) say(LOST);
+    if (!wanted && stopping === null) say(LOST);  // more important than any older message
   }
 }
 
