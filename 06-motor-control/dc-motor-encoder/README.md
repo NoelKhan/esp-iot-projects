@@ -2,13 +2,15 @@
 
 ESP32/ESP8266 Dc Motor Encoder project with PlatformIO
 
+Runs a motor until its encoder has counted 5000 steps, then stops it. There is no speed or position control (PID).
+
+The motor also stops if the encoder does not move for half a second (motor stuck, encoder not connected) and after 30
+seconds. It then stays off until you press reset. That was checked on a computer with a simulated motor, not a real one, so
+keep a way to cut the motor's power within reach.
+
 ## 📋 Overview
 
 **Category**: 06 Motor Control
-
-### Features
-
-- ✅ BLE Support
 
 ## 🎯 Supported Boards
 
@@ -28,16 +30,9 @@ ESP32/ESP8266 Dc Motor Encoder project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 📚 Dependencies
 

@@ -21,8 +21,11 @@ void setup() {
   pinMode(RFM95_RST, OUTPUT);
   digitalWrite(RFM95_RST, HIGH);
 
-  if (!manager.init())
-    Serial.println("LoRa Mesh Init Failed");
+  // Sending without a radio could wait forever
+  while (!manager.init()) {
+    Serial.println("LoRa Mesh Init Failed, check the wiring. Trying again in 5 seconds");
+    delay(5000);
+  }
     
   rf95.setFrequency(915.0);
   rf95.setTxPower(23, false);

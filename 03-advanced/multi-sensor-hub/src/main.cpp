@@ -26,7 +26,21 @@ Adafruit_BMP280 bmp;
 BH1750 lightMeter;
 AsyncWebServer server(80);
 
-float temp = 0, humidity = 0, pressure = 0, light = 0, soil = 0;
+// loop() reads the sensors, the web page only shows the last values. NAN: no reading
+float temp = NAN, humidity = NAN, pressure = NAN, light = NAN, soil = NAN;
+bool hasBmp = false, hasLightMeter = false;
+
+void readSensors() {
+  temp = dht.readTemperature();
+  humidity = dht.readHumidity();
+  if (hasBmp) pressure = bmp.readPressure() / 100.0;
+  if (hasLightMeter) light = lightMeter.readLightLevel();
+  soil = map(analogRead(SOIL_PIN), 4095, 0, 0, 100);
+}
+
+String jsonNumber(float value) {
+  return isnan(value) ? String("null") : String(value);
+}
 
 const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -47,13 +61,14 @@ body{font-family:system-ui;background:#0a0a0a;color:#fff;margin:0}
   <div class="card"><div class="value" id="soil">--</div><div class="label">Soil %</div></div>
 </div>
 <script>
+const show=(value,digits)=>value===null?'--':value.toFixed(digits);  // null: no reading
 function update(){
   fetch('/data').then(r=>r.json()).then(d=>{
-    document.getElementById('temp').textContent=d.temp.toFixed(1);
-    document.getElementById('hum').textContent=d.humidity.toFixed(0);
-    document.getElementById('pres').textContent=d.pressure.toFixed(0);
-    document.getElementById('light').textContent=d.light.toFixed(0);
-    document.getElementById('soil').textContent=d.soil.toFixed(0);
+    document.getElementById('temp').textContent=show(d.temp,1);
+    document.getElementById('hum').textContent=show(d.humidity,0);
+    document.getElementById('pres').textContent=show(d.pressure,0);
+    document.getElementById('light').textContent=show(d.light,0);
+    document.getElementById('soil').textContent=show(d.soil,0);
   });
 }
 setInterval(update,2000);
@@ -68,8 +83,10 @@ void setup() {
   Wire.begin();
   dht.begin();
   
-  if (!bmp.begin(0x76)) Serial.println("⚠️ BMP280 not found");
-  if (!lightMeter.begin()) Serial.println("⚠️ BH1750 not found");
+  hasBmp = bmp.begin(0x76);
+  if (!hasBmp) Serial.println("⚠️ BMP280 not found");
+  hasLightMeter = lightMeter.begin();
+  if (!hasLightMeter) Serial.println("⚠️ BH1750 not found");
   
   pinMode(SOIL_PIN, INPUT);
   
@@ -79,15 +96,9 @@ void setup() {
   
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *r){ r->send(200, "text/html", html); });
   server.on("/data", HTTP_GET, [](AsyncWebServerRequest *r){
-    temp = dht.readTemperature();
-    humidity = dht.readHumidity();
-    pressure = bmp.readPressure() / 100.0;
-    light = lightMeter.readLightLevel();
-    soil = map(analogRead(SOIL_PIN), 4095, 0, 0, 100);
-    
-    String json = "{\"temp\":" + String(temp) + ",\"humidity\":" + String(humidity) + 
-                  ",\"pressure\":" + String(pressure) + ",\"light\":" + String(light) + 
-                  ",\"soil\":" + String(soil) + "}";
+    String json = "{\"temp\":" + jsonNumber(temp) + ",\"humidity\":" + jsonNumber(humidity) + 
+                  ",\"pressure\":" + jsonNumber(pressure) + ",\"light\":" + jsonNumber(light) + 
+                  ",\"soil\":" + jsonNumber(soil) + "}";
     r->send(200, "application/json", json);
   });
   
@@ -96,5 +107,6 @@ void setup() {
 }
 
 void loop() {
-  delay(1000);
+  readSensors();
+  delay(2000);  // The DHT22 has a new value every 2 seconds
 }

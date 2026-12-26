@@ -38,6 +38,10 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 // Low battery warning
 #define LOW_BATTERY_THRESHOLD 20  // Percent
 
+// An almost empty battery: sleep, and look again after this time
+#define CRITICAL_PERCENT 5
+#define SLEEP_MINUTES 15
+
 // ============ GLOBALS ============
 AsyncWebServer server(80);
 
@@ -121,7 +125,10 @@ void updateBatteryStatus() {
   isCharging = digitalRead(CHARGING_PIN) == LOW;
   lowBattery = (batteryPercent < LOW_BATTERY_THRESHOLD) && !isCharging;
   
-  // Blink LED if low battery
+}
+
+// Blinks the LED if the battery is low. Call it often
+void updateLed() {
   if (lowBattery) {
     digitalWrite(LOW_BATTERY_LED, millis() % 1000 < 500);
   } else if (isCharging) {
@@ -144,6 +151,21 @@ void printBatteryStatus() {
   }
   
   Serial.println();
+}
+
+// Sleeps if the battery is almost empty and not charging. The board starts again from setup() when it wakes up.
+void sleepIfCritical() {
+  if (batteryPercent >= CRITICAL_PERCENT || isCharging) return;
+  if (batteryVoltage <= 1.0) return;  // Below 1 V there is no battery connected, only USB
+  
+  Serial.printf("💤 Critical battery - sleeping for %d minutes\n", SLEEP_MINUTES);
+  digitalWrite(LOW_BATTERY_LED, LOW);
+  #ifdef ESP32
+    esp_sleep_enable_timer_wakeup(SLEEP_MINUTES * 60 * 1000000ULL);
+    esp_deep_sleep_start();
+  #elif defined(ESP8266)
+    ESP.deepSleep(SLEEP_MINUTES * 60 * 1000000ULL);  // Wakes up only if GPIO16 (D0) is connected to RST
+  #endif
 }
 
 // ============ WEB DASHBOARD ============
@@ -292,6 +314,7 @@ void setup() {
   // Initial battery check
   updateBatteryStatus();
   printBatteryStatus();
+  sleepIfCritical();  // Before Wi-Fi, which needs the most power
   
   // Connect WiFi
   Serial.print("Connecting to WiFi");
@@ -317,6 +340,8 @@ void setup() {
 
 // ============ LOOP ============
 void loop() {
+  updateLed();
+  
   static unsigned long lastUpdate = 0;
   
   if (millis() - lastUpdate >= 5000) {  // Every 5 seconds
@@ -325,16 +350,7 @@ void loop() {
     updateBatteryStatus();
     printBatteryStatus();
     
-    // Optional: Deep sleep when battery is very low
-    // Below 1V there is no battery connected, only USB
-    if (batteryPercent < 5 && batteryVoltage > 1.0 && !isCharging) {
-      Serial.println("💤 Critical battery - entering deep sleep");
-      #ifdef ESP32
-        esp_deep_sleep_start();
-      #elif defined(ESP8266)
-        ESP.deepSleep(0);
-      #endif
-    }
+    sleepIfCritical();
   }
 }
 

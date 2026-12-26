@@ -18,6 +18,7 @@
 
 #include <ESPAsyncWebServer.h>
 #include <Preferences.h>
+#include <atomic>
 
 // ============ CONFIGURATION ============
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
@@ -50,6 +51,7 @@ bool rtcAvailable = false;
 unsigned long lastNtpSync = 0;
 unsigned long lastRtcUpdate = 0;
 int syncFailures = 0;
+std::atomic<bool> syncRequested(false);  // The web page asks, loop() syncs. That can take 10 seconds
 
 struct TimeData {
   int year;
@@ -360,8 +362,8 @@ void setup() {
   });
   
   server.on("/api/sync", HTTP_GET, [](AsyncWebServerRequest *request){
-    bool success = syncNTP();
-    request->send(200, "text/plain", success ? "OK" : "FAIL");
+    syncRequested = true;
+    request->send(202, "text/plain", "Syncing");
   });
   
   server.begin();
@@ -373,6 +375,8 @@ void setup() {
 // ============ LOOP ============
 void loop() {
   static unsigned long lastPrint = 0;
+  
+  if (syncRequested.exchange(false)) syncNTP();
   
   // Auto-sync with NTP
   if (WiFi.status() == WL_CONNECTED && 

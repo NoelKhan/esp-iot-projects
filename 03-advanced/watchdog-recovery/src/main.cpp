@@ -291,10 +291,10 @@ void setup() {
   // Load statistics
   loadStats();
   stats.bootCount++;
-  saveStats();
   
-  // Print boot reason
+  // Print boot reason, and save at once: the next crash may come before the first health check
   printBootReason();
+  saveStats();
   printStats();
   
   // Setup watchdog

@@ -4,7 +4,10 @@
 // ESP32 <-> Raspberry Pi (USB Serial)
 // Designed to communicate with a Python script on the RPi
 
+#define LED_PIN 2
+
 void setup() {
+  pinMode(LED_PIN, OUTPUT);
   // Higher baud rate for data transfer
   Serial.begin(921600);
 }
@@ -19,13 +22,14 @@ void loop() {
 
     if (!error) {
       const char* cmd = doc["command"];
-      if (strcmp(cmd, "led_on") == 0) {
-        // Execute command
-      }
+      bool known = true;
+      if (cmd && strcmp(cmd, "led_on") == 0) digitalWrite(LED_PIN, HIGH);
+      else if (cmd && strcmp(cmd, "led_off") == 0) digitalWrite(LED_PIN, LOW);
+      else known = false;  // Unknown, or no text under "command"
       
       // Response
       StaticJsonDocument<200> resp;
-      resp["status"] = "ok";
+      resp["status"] = known ? "ok" : "error";
       resp["received_cmd"] = cmd;
       String output;
       serializeJson(resp, output);
@@ -39,7 +43,8 @@ void loop() {
     lastSend = millis();
     StaticJsonDocument<200> data;
     data["sensor"] = "temperature";
-    data["value"] = random(20, 30);
+    data["value"] = random(20, 30);  // An example value: read your own sensor here
+    data["simulated"] = true;
     String output;
     serializeJson(data, output);
     Serial.println(output);

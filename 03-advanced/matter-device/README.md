@@ -33,5 +33,4 @@ Libraries, installed by PlatformIO: `esp32async/ESPAsyncWebServer@^3.6.0`, `esp3
 
 ## Limits
 
-- The pairing code it prints is a fixed example and pairs with nothing.
 - Hue and saturation are stored and printed, but a single-colour LED cannot show them.

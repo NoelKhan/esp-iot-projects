@@ -33,7 +33,7 @@ CRGB leds[NUM_LEDS];
 
 uint8_t brightness = 128;
 uint8_t currentEffect = 0;
-uint8_t speed = 50;
+uint8_t speed = 50;  // 1 to 100
 
 CRGB primaryColor = CRGB::Blue;
 CRGB secondaryColor = CRGB::Red;
@@ -207,6 +207,10 @@ const char index_html[] PROGMEM = R"rawliteral(
   <script>
     function setEffect(id) {
       fetch('/api/effect?id=' + id);
+      markEffect(id);
+    }
+    
+    function markEffect(id) {
       document.querySelectorAll('.effect-btn').forEach((btn, i) => {
         btn.classList.toggle('active', i === id);
       });
@@ -227,7 +231,15 @@ const char index_html[] PROGMEM = R"rawliteral(
       fetch('/api/speed?val=' + val);
     }
     
-    setEffect(0);
+    // Show what the strip is doing now
+    fetch('/api/status').then(r => r.json()).then(d => {
+      markEffect(d.effect);
+      document.getElementById('color1').value = d.color;
+      document.getElementById('brightness').value = d.brightness;
+      document.getElementById('brightVal').textContent = Math.round(d.brightness * 100 / 255) + '%';
+      document.getElementById('speed').value = d.speed;
+      document.getElementById('speedVal').textContent = d.speed;
+    });
   </script>
 </body>
 </html>
@@ -241,15 +253,23 @@ void setup() {
   FastLED.addLeds<LED_TYPE, LED_PIN, COLOR_ORDER>(leds, NUM_LEDS);
   FastLED.setBrightness(brightness);
   
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
-  }
-  Serial.println("\n✅ Connected: " + WiFi.localIP().toString());
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);  // Only for the web page. It connects in the background, the light does not wait for it
   
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
     request->send(200, "text/html", index_html);
+  });
+  
+  server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest *request){
+    char color[8];
+    snprintf(color, sizeof(color), "#%02x%02x%02x", primaryColor.r, primaryColor.g, primaryColor.b);
+    JsonDocument doc;
+    doc["effect"] = currentEffect;
+    doc["color"] = color;
+    doc["brightness"] = brightness;
+    doc["speed"] = speed;
+    String response;
+    serializeJson(doc, response);
+    request->send(200, "application/json", response);
   });
   
   server.on("/api/effect", HTTP_GET, [](AsyncWebServerRequest *request){
@@ -274,7 +294,6 @@ void setup() {
   server.on("/api/brightness", HTTP_GET, [](AsyncWebServerRequest *request){
     if (request->hasParam("val")) {
       brightness = request->getParam("val")->value().toInt();
-      FastLED.setBrightness(brightness);
     }
     request->send(200, "text/plain", "OK");
   });
@@ -287,11 +306,17 @@ void setup() {
   });
   
   server.begin();
-  Serial.println("📱 Dashboard: http://" + WiFi.localIP().toString());
 }
 
 // ============ LOOP ============
 void loop() {
+  // Say where the web page is each time Wi-Fi connects
+  static bool wasConnected = false;
+  bool connected = WiFi.status() == WL_CONNECTED;
+  if (connected && !wasConnected) Serial.println("📱 Dashboard: http://" + WiFi.localIP().toString());
+  wasConnected = connected;
+  
+  FastLED.setBrightness(brightness);
   runEffect();
   FastLED.show();
   delay(20);

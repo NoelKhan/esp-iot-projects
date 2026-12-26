@@ -18,9 +18,15 @@
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
-// I2C pins
-#define I2C_SDA 21
-#define I2C_SCL 22
+// I2C pins. SDA and SCL are the usual pins of the board you compile for: 21 and 22 on the ESP32 DevKit,
+// 8 and 9 on the ESP32-S3, 4 (D2) and 5 (D1) on the ESP8266
+#ifdef CAMERA_MODEL_AI_THINKER
+  #define I2C_SDA 14  // The ESP32-CAM uses 21 and 22 for its camera. 14 and 15 are free without an SD card
+  #define I2C_SCL 15
+#else
+  #define I2C_SDA SDA
+  #define I2C_SCL SCL
+#endif
 
 // LCD configuration
 #define LCD_ADDRESS 0x27  // Try 0x3F if 0x27 doesn't work
@@ -224,6 +230,7 @@ void setup() {
   
   // Initialize I2C
   Wire.begin(I2C_SDA, I2C_SCL);
+  Serial.printf("I2C: SDA on GPIO %d, SCL on GPIO %d\n", I2C_SDA, I2C_SCL);
   
   // Initialize LCD
   lcd.init();

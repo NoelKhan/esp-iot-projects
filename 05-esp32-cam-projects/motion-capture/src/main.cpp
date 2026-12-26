@@ -156,12 +156,13 @@ String capturePhoto(bool useFlash) {
     return "";
   }
   
-  file.write(fb->buf, fb->len);
+  size_t size = fb->len;  // fb must not be used after it is given back
+  file.write(fb->buf, size);
   file.close();
   esp_camera_fb_return(fb);
   
   captureCount++;
-  Serial.printf("📸 Saved: %s (%d bytes)\n", filename, fb->len);
+  Serial.printf("📸 Saved: %s (%u bytes)\n", filename, (unsigned)size);
   
   return String(filename);
 }

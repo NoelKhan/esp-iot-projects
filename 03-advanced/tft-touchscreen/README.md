@@ -8,17 +8,18 @@ a simulator, and the other environments in `platformio.ini` were not built.
 
 ## What it does
 
-- Six touch buttons and a slider
+- Six touch buttons and a slider. RLY switches the relay on GPIO 25, the slider dims the backlight on GPIO 26
 - Two gauges that the buttons and the page change
 
 ## Parts and wiring
 
-| Part                                  | Connect to        |
-| ------------------------------------- | ----------------- |
-| MOSI / SCK / MISO (display and touch) | GPIO 23 / 18 / 19 |
-| Display CS / DC / RESET               | GPIO 15 / 2 / 4   |
-| Touch CS / IRQ                        | GPIO 22 / 21      |
-| Backlight                             | 3.3 V             |
+| Part                                  | Connect to                             |
+| ------------------------------------- | -------------------------------------- |
+| MOSI / SCK / MISO (display and touch) | GPIO 23 / 18 / 19                      |
+| Display CS / DC / RESET               | GPIO 15 / 2 / 4                        |
+| Touch CS / IRQ                        | GPIO 22 / 21                           |
+| Backlight                             | 3.3 V, or GPIO 26 through a transistor |
+| Relay module (optional)               | GPIO 25                                |
 
 ## Set up
 
@@ -38,5 +39,7 @@ Libraries, installed by PlatformIO: `bodmer/TFT_eSPI@^2.5.43`, `https://github.c
 
 - The web page has no login: anyone on the same network can use it.
 - Temperature and humidity are numbers you change with the buttons, not readings.
-- The relay button and the slider only change what is on screen; no pin is driven.
+- Never connect a relay coil or the backlight straight to a pin: use a relay module and a transistor. Set `RELAY_ON` to `LOW`
+  for a module that switches on when its input is low.
+- With the backlight on 3.3 V the slider only changes the number.
 - The other environments have no display flags and need their own pins.

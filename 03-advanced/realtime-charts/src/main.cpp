@@ -106,8 +106,6 @@ const char dashboard_html[] PROGMEM = R"rawliteral(
   </div>
   
   <script>
-    // WebSocket connection
-    const socket = new WebSocket('ws://' + location.hostname + '/ws');
     const maxDataPoints = 60;
     
     // Line Chart
@@ -187,51 +185,57 @@ const char dashboard_html[] PROGMEM = R"rawliteral(
       }
     });
     
-    // WebSocket handlers
-    socket.onopen = () => {
-      document.getElementById('connection').textContent = '✅ Connected';
-      document.getElementById('connection').className = 'status connected';
-    };
+    // WebSocket connection
+    function connect() {
+      const socket = new WebSocket('ws://' + location.hostname + '/ws');
+      
+      socket.onopen = () => {
+        document.getElementById('connection').textContent = '✅ Connected';
+        document.getElementById('connection').className = 'status connected';
+      };
     
-    socket.onclose = () => {
-      document.getElementById('connection').textContent = '⚠️ Disconnected';
-      document.getElementById('connection').className = 'status disconnected';
-    };
+      socket.onclose = () => {
+        document.getElementById('connection').textContent = '⚠️ Disconnected';
+        document.getElementById('connection').className = 'status disconnected';
+        setTimeout(connect, 2000);  // Try again until the board answers
+      };
     
-    socket.onmessage = (event) => {
-      const data = JSON.parse(event.data);
+      socket.onmessage = (event) => {
+        const data = JSON.parse(event.data);
       
-      // Update stats
-      document.getElementById('sensor1').textContent = data.sensor1;
-      document.getElementById('sensor2').textContent = data.sensor2;
-      document.getElementById('temp').textContent = data.temp.toFixed(1) + '°C';
-      document.getElementById('uptime').textContent = data.uptime + 's';
+        // Update stats
+        document.getElementById('sensor1').textContent = data.sensor1;
+        document.getElementById('sensor2').textContent = data.sensor2;
+        document.getElementById('temp').textContent = data.temp.toFixed(1) + '°C';
+        document.getElementById('uptime').textContent = data.uptime + 's';
       
-      // Update line chart
-      if (lineChart.data.labels.length >= maxDataPoints) {
-        lineChart.data.labels.shift();
-        lineChart.data.datasets[0].data.shift();
-        lineChart.data.datasets[1].data.shift();
-      }
+        // Update line chart
+        if (lineChart.data.labels.length >= maxDataPoints) {
+          lineChart.data.labels.shift();
+          lineChart.data.datasets[0].data.shift();
+          lineChart.data.datasets[1].data.shift();
+        }
       
-      const time = new Date().toLocaleTimeString();
-      lineChart.data.labels.push(time);
-      lineChart.data.datasets[0].data.push(data.sensor1);
-      lineChart.data.datasets[1].data.push(data.sensor2);
-      lineChart.update('none');
+        const time = new Date().toLocaleTimeString();
+        lineChart.data.labels.push(time);
+        lineChart.data.datasets[0].data.push(data.sensor1);
+        lineChart.data.datasets[1].data.push(data.sensor2);
+        lineChart.update('none');
       
-      // Update bar chart (distribution)
-      const s1 = data.sensor1;
-      if (s1 < 1000) barChart.data.datasets[0].data[0]++;
-      else if (s1 < 2000) barChart.data.datasets[0].data[1]++;
-      else if (s1 < 3000) barChart.data.datasets[0].data[2]++;
-      else barChart.data.datasets[0].data[3]++;
-      barChart.update('none');
+        // Update bar chart (distribution)
+        const s1 = data.sensor1;
+        if (s1 < 1000) barChart.data.datasets[0].data[0]++;
+        else if (s1 < 2000) barChart.data.datasets[0].data[1]++;
+        else if (s1 < 3000) barChart.data.datasets[0].data[2]++;
+        else barChart.data.datasets[0].data[3]++;
+        barChart.update('none');
       
-      // Update doughnut chart
-      doughnutChart.data.datasets[0].data = [data.sensor1, data.sensor2];
-      doughnutChart.update('none');
-    };
+        // Update doughnut chart
+        doughnutChart.data.datasets[0].data = [data.sensor1, data.sensor2];
+        doughnutChart.update('none');
+      };
+    }
+    connect();
   </script>
 </body>
 </html>

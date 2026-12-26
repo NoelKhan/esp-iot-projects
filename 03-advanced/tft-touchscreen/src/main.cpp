@@ -27,6 +27,11 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 #define TOUCH_CS 22
 #define TOUCH_IRQ 21
 
+// Outputs for the RLY button and the slider
+#define RELAY_PIN 25
+#define RELAY_ON HIGH      // LOW for a relay module that switches on when the pin is low
+#define BACKLIGHT_PIN 26   // To the display's LED pin through a transistor, see the README
+
 // Screen dimensions
 #define SCREEN_WIDTH 320
 #define SCREEN_HEIGHT 240
@@ -68,6 +73,16 @@ bool relayState = false;
 #define COLOR_TEXT 0xFFFF
 #define COLOR_GRAY 0x7BEF
 
+// ============ OUTPUTS ============
+void applyRelay() {
+  digitalWrite(RELAY_PIN, relayState ? RELAY_ON : !RELAY_ON);
+}
+
+void applyBrightness() {
+  ledBrightness = max((sliderValue * 255) / 100, 10);  // Never quite dark, or the slider could not be seen
+  analogWrite(BACKLIGHT_PIN, ledBrightness);
+}
+
 // ============ UI DRAWING ============
 void drawButton(int index) {
   Button &btn = buttons[index];
@@ -97,10 +112,10 @@ void drawSlider() {
   tft.fillCircle(handleX, SLIDER_Y + 2, 12, COLOR_PRIMARY);
   tft.drawCircle(handleX, SLIDER_Y + 2, 12, COLOR_TEXT);
   
-  // Value
+  // Value, next to the word "Brightness": below the slider the buttons would cover it
   tft.setTextColor(COLOR_TEXT);
-  tft.setTextDatum(MC_DATUM);
-  tft.drawString(String(sliderValue) + "%", SCREEN_WIDTH / 2, SLIDER_Y + 30, 4);
+  tft.setTextDatum(TL_DATUM);
+  tft.drawString(String(sliderValue) + "%", 110, SLIDER_Y - 28, 2);
 }
 
 void drawGauge(int x, int y, int radius, float value, float maxVal, String label, uint16_t color) {
@@ -157,7 +172,7 @@ void drawMainScreen() {
   // Slider
   tft.setTextColor(COLOR_TEXT);
   tft.setTextDatum(TL_DATUM);
-  tft.drawString("Brightness", 20, SLIDER_Y - 20, 2);
+  tft.drawString("Brightness", 20, SLIDER_Y - 28, 2);
   drawSlider();
   
   // Buttons
@@ -193,6 +208,7 @@ void onButton4() {
 
 void onButton5() {
   relayState = !relayState;
+  applyRelay();
   Serial.println("Relay: " + String(relayState ? "ON" : "OFF"));
   buttons[4].color = relayState ? COLOR_SUCCESS : COLOR_DANGER;
   needsRedraw = true;
@@ -251,7 +267,6 @@ void handleTouch() {
     if (x >= sliderX && x <= sliderX + sliderW) {
       sliderValue = ((x - sliderX) * 100) / sliderW;
       sliderValue = constrain(sliderValue, 0, 100);
-      ledBrightness = (sliderValue * 255) / 100;
       needsRedraw = true;
     }
   }
@@ -325,6 +340,11 @@ void setup() {
   
   Serial.println("\n🖥️ TFT Touchscreen Display");
   Serial.println("==========================\n");
+  
+  // Relay off before its pin becomes an output, so that it does not click at the start
+  applyRelay();
+  pinMode(RELAY_PIN, OUTPUT);
+  applyBrightness();
   
   // Initialize display
   tft.init();
@@ -403,7 +423,7 @@ void setup() {
   
   server.on("/api/brightness", HTTP_GET, [](AsyncWebServerRequest *request){
     if (request->hasParam("val")) {
-      sliderValue = request->getParam("val")->value().toInt();
+      sliderValue = constrain(request->getParam("val")->value().toInt(), 0, 100);
       needsRedraw = true;
     }
     request->send(200, "text/plain", "OK");
@@ -422,8 +442,9 @@ void loop() {
   handleTouch();
   
   if (needsRedraw) {
-    drawMainScreen();
     needsRedraw = false;
+    applyBrightness();
+    drawMainScreen();
   }
   
   delay(50);
@@ -440,7 +461,8 @@ void loop() {
  *   DC     ── GPIO2  ── GPIO2
  *   MOSI   ── GPIO23 ── GPIO23
  *   SCK    ── GPIO18 ── GPIO18
- *   LED    ── 3.3V   ── 3.3V
+ *   LED    ── GPIO26 through a transistor, or 3.3V (then the slider does not dim)
+ *   Relay  ── GPIO25 (IN of a relay module)
  *   MISO   ── GPIO19 ── GPIO19
  *   
  *   Touch     ESP32     ESP32-C5

@@ -2,6 +2,9 @@
 
 WebSocket Chat Room
 
+Somebody who joins sees the last 20 messages. They are kept in memory, so a restart clears them. There is no login: anyone on
+your network can read and write.
+
 ## 📋 Overview
 
 **Category**: 03 Advanced
@@ -52,6 +55,7 @@ Libraries (auto-installed by PlatformIO):
 ## 🌐 Web Interface
 
 After uploading, open Serial Monitor to see the device IP address, then:
+
 1. Connect to the same WiFi network
 2. Open browser to `http://[device-ip]`
 3. Use the web dashboard to control the device

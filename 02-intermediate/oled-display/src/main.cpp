@@ -205,7 +205,8 @@ void showProgressBar(int percent, const char* label) {
 }
 
 void showScrollingText(const char* text) {
-  int textWidth = strlen(text) * 6;  // 6 pixels per char at size 1
+  int textWidth = strlen(text) * 12;  // 12 pixels per character at size 2
+  display.setTextWrap(false);  // One long line, or it would break at the edge
   
   for (int x = SCREEN_WIDTH; x > -textWidth; x -= 2) {
     display.clearDisplay();
@@ -216,6 +217,7 @@ void showScrollingText(const char* text) {
     display.display();
     delay(30);
   }
+  display.setTextWrap(true);
 }
 
 // ============ SETUP ============

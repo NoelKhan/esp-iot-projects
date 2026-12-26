@@ -1,6 +1,6 @@
 # 🔧 Usb Hid Keyboard
 
-ESP32/ESP8266 Usb Hid Keyboard project with PlatformIO
+ESP32-S3 Usb Hid Keyboard project with PlatformIO
 
 ## 📋 Overview
 
@@ -13,7 +13,6 @@ ESP32/ESP8266 Usb Hid Keyboard project with PlatformIO
 ## 🎯 Supported Boards
 
 - `esp32s3` - ESP32-S3
-- `esp32cam` - ESP32-CAM
 
 ## 🚀 Quick Start
 
@@ -25,16 +24,9 @@ ESP32/ESP8266 Usb Hid Keyboard project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 📁 Project Structure
 
@@ -53,8 +45,7 @@ usb-hid-keyboard/
 pio run
 
 # Build for specific board
-pio run -e esp32
-pio run -e esp32cam
+pio run -e esp32s3
 
 # Upload firmware
 pio run -t upload

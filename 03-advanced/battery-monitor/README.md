@@ -4,6 +4,9 @@ Battery Monitor for Portable IoT Devices
 
 Connect the TP4056's `CHRG` pin to GPIO 32. It is LOW while charging.
 
+Below 5% the board sleeps and looks again every 15 minutes, before it switches Wi-Fi on. An ESP8266 wakes up only if GPIO 16
+(D0) is connected to RST.
+
 ## 📋 Overview
 
 **Category**: 03 Advanced

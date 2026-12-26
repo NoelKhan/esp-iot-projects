@@ -1,6 +1,8 @@
 #include <Arduino.h>
 #include "esp_camera.h"
 
+// OUTLINE ONLY: the camera works, but there is no detection model. The "detections" are random numbers
+
 // AI-Thinker ESP32-CAM Pin definitions
 #define PWDN_GPIO_NUM     32
 #define RESET_GPIO_NUM    -1
@@ -22,7 +24,7 @@
 void setup() {
   Serial.begin(115200);
   
-  camera_config_t config;
+  camera_config_t config = {};  // Settings not listed here are 0, not whatever was in memory
   config.ledc_channel = LEDC_CHANNEL_0;
   config.ledc_timer = LEDC_TIMER_0;
   config.pin_d0 = Y2_GPIO_NUM;
@@ -46,12 +48,14 @@ void setup() {
   config.frame_size = FRAMESIZE_QVGA;
   config.jpeg_quality = 12;
   config.fb_count = 1;
+  config.fb_location = psramFound() ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM;
+  config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
 
   if (esp_camera_init(&config) != ESP_OK) {
     Serial.println("Camera Init Failed");
     return;
   }
-  Serial.println("Camera Ready. Waiting for Person Detection trigger...");
+  Serial.println("Camera Ready. Outline only: the detections below are simulated, not real");
 }
 
 void loop() {
@@ -64,11 +68,11 @@ void loop() {
   // Here we would pass fb->buf to a TFLite Interpreter
   // int person_score = run_inference(fb->buf, fb->len);
   
-  Serial.printf("Image captured: %u bytes. Running Inference...\n", fb->len);
+  Serial.printf("Image captured: %u bytes. No model, so no real detection\n", fb->len);
   
   // Simulated Result
   if (random(0,10) > 8) {
-      Serial.println("PERSON DETECTED!");
+      Serial.println("PERSON DETECTED (simulated, a random number)");
   }
 
   esp_camera_fb_return(fb);

@@ -17,6 +17,7 @@
 
 #include <ESPAsyncWebServer.h>
 #include <Preferences.h>
+#include <atomic>
 
 // ============ CONFIGURATION ============
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
@@ -40,12 +41,18 @@ Preferences prefs;
 HX711 scale;
 
 float currentWeight = 0;
+long currentRaw = 0;
 float peakWeight = 0;
 bool isStable = false;
 unsigned long lastUpdate = 0;
 
 float calibrationFactor = CALIBRATION_FACTOR;
 long zeroOffset = ZERO_OFFSET;
+
+// The web page asks, loop() does it. Reading the scale takes seconds, too long for a web handler
+std::atomic<bool> tareRequested(false);
+std::atomic<bool> resetPeakRequested(false);
+std::atomic<float> calibrateRequested(0);  // The known weight in grams, or 0
 
 // ============ WEIGHT READING ============
 void initScale() {
@@ -66,7 +73,8 @@ void initScale() {
 
 float readWeight() {
   if (scale.wait_ready_timeout(200)) {
-    float weight = scale.get_units(5);  // Average of 5 readings
+    currentRaw = scale.get_value(5);  // Average of 5 readings, minus the zero offset
+    float weight = currentRaw / calibrationFactor;
     
     // Check stability
     static float lastWeight = 0;
@@ -88,6 +96,10 @@ void tare() {
   Serial.println("⚖️ Taring... Remove all weight");
   delay(1000);
   
+  if (!scale.wait_ready_timeout(1000)) {
+    Serial.println("❌ No answer from the HX711, check the wiring");
+    return;
+  }
   scale.tare(10);  // Average of 10 readings
   zeroOffset = scale.get_offset();
   
@@ -108,8 +120,16 @@ void calibrate(float knownWeight) {
   
   delay(3000);
   
-  long rawValue = scale.get_value(10);
-  calibrationFactor = (float)(rawValue - zeroOffset) / knownWeight;
+  if (!scale.wait_ready_timeout(1000)) {
+    Serial.println("❌ No answer from the HX711, check the wiring");
+    return;
+  }
+  long rawValue = scale.get_value(10);  // The library has already subtracted the zero offset
+  if (rawValue == 0) {
+    Serial.println("❌ No weight on the scale");
+    return;
+  }
+  calibrationFactor = (float)rawValue / knownWeight;
   
   scale.set_scale(calibrationFactor);
   
@@ -309,27 +329,29 @@ void setup() {
     json += "\"weight\":" + String(currentWeight, 2) + ",";
     json += "\"peak\":" + String(peakWeight, 2) + ",";
     json += "\"stable\":" + String(isStable ? "true" : "false") + ",";
-    json += "\"raw\":" + String(scale.get_value());
+    json += "\"raw\":" + String(currentRaw);
     json += "}";
     request->send(200, "application/json", json);
   });
   
   server.on("/api/tare", HTTP_GET, [](AsyncWebServerRequest *request){
-    tare();
-    request->send(200, "text/plain", "OK");
+    tareRequested = true;
+    request->send(202, "text/plain", "OK");
   });
   
   server.on("/api/reset-peak", HTTP_GET, [](AsyncWebServerRequest *request){
-    resetPeak();
-    request->send(200, "text/plain", "OK");
+    resetPeakRequested = true;
+    request->send(202, "text/plain", "OK");
   });
   
   server.on("/api/calibrate", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("weight")) {
-      float knownWeight = request->getParam("weight")->value().toFloat();
-      calibrate(knownWeight);
+    float knownWeight = request->hasParam("weight") ? request->getParam("weight")->value().toFloat() : 0;
+    if (!(knownWeight > 0)) {
+      request->send(400, "text/plain", "weight must be more than 0 grams");
+      return;
     }
-    request->send(200, "text/plain", "OK");
+    calibrateRequested = knownWeight;
+    request->send(202, "text/plain", "OK");
   });
   
   server.begin();
@@ -343,6 +365,11 @@ void setup() {
 
 // ============ LOOP ============
 void loop() {
+  if (tareRequested.exchange(false)) tare();
+  float knownWeight = calibrateRequested.exchange(0);
+  if (knownWeight > 0) calibrate(knownWeight);
+  if (resetPeakRequested.exchange(false)) resetPeak();
+  
   static unsigned long lastRead = 0;
   
   if (millis() - lastRead >= UPDATE_INTERVAL) {

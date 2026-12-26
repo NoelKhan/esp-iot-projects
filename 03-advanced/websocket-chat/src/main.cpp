@@ -8,6 +8,7 @@
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
 #include <ArduinoJson.h>
+#include <deque>
 
 const char* ssid = "YOUR_WIFI_SSID";
 const char* password = "YOUR_WIFI_PASSWORD";
@@ -17,12 +18,18 @@ AsyncWebSocket ws("/ws");
 
 int userCount = 0;
 
+// The latest messages, for somebody who joins later. Kept in memory, so a restart clears them
+#define MAX_HISTORY 20
+std::deque<String> history;
+
 void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, 
                AwsEventType type, void *arg, uint8_t *data, size_t len) {
   
   if (type == WS_EVT_CONNECT) {
     userCount++;
     Serial.printf("👤 User #%u connected | Total: %d\n", client->id(), userCount);
+    
+    for (const String& old : history) client->text(old);
     
     // Send user count to all clients
     String msg = "{\"type\":\"userCount\",\"count\":" + String(userCount) + "}";
@@ -58,6 +65,11 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
     String broadcast;
     serializeJson(doc, broadcast);
     ws.textAll(broadcast);
+    
+    if (broadcast.length() <= 1000) {  // The page sends at most 300 characters
+      history.push_back(broadcast);
+      if (history.size() > MAX_HISTORY) history.pop_front();
+    }
   }
 }
 
@@ -158,7 +170,7 @@ void loop() {
  * - Broadcast messages
  * - User join/leave notifications
  * - Online user count
- * - Message history
+ * - Message history (last 20, until a restart)
  * 
  * PROTOCOL:
  * ws:// or wss:// (secure)

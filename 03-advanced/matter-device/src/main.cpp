@@ -1,7 +1,7 @@
 /**
- * Matter Protocol Device (ESP32)
- * Smart home standard - works with Apple Home, Google, Alexa
- * Requires ESP-IDF or ESP-Matter SDK
+ * Light with Matter-style state (ESP32), a model without Matter
+ * It cannot be added to Apple Home, Google Home or Alexa
+ * A real Matter device needs the ESP-Matter SDK or the Matter library of Arduino core 3.x
  */
 
 #include <Arduino.h>
@@ -44,7 +44,6 @@ void onColorChange(uint16_t hue, uint8_t saturation);
 void applyLightState();
 void checkButton();
 void setupMatter();
-void printQRCode();
 
 void onOnOffChange(bool newState) {
   Serial.printf("💡 On/Off: %s\n", newState ? "ON" : "OFF");
@@ -107,7 +106,7 @@ void checkButton() {
 
 // ============ SIMULATED MATTER SETUP ============
 void setupMatter() {
-  Serial.println("\n📱 Matter Device Setup");
+  Serial.println("\n📱 Model of a Matter light (no Matter inside)");
   Serial.println("======================\n");
   
   Serial.println("Device Info:");
@@ -124,17 +123,6 @@ void setupMatter() {
   Serial.println("   For real Matter support, use:");
   Serial.println("   - ESP-IDF with ESP-Matter SDK");
   Serial.println("   - Or connectedhomeip SDK\n");
-}
-
-void printQRCode() {
-  // Matter uses QR codes for commissioning
-  // Format: MT:Y.K9042C00KA0648G00
-  
-  Serial.println("📲 Commissioning:");
-  Serial.println("   Manual Code: 34970112332");
-  Serial.println("   QR Code: [Would display setup QR]");
-  Serial.println("\n   Scan with Apple Home, Google Home,");
-  Serial.println("   Amazon Alexa, or SmartThings\n");
 }
 
 // ============ SETUP ============
@@ -163,7 +151,6 @@ void setup() {
   
   // Setup Matter
   setupMatter();
-  printQRCode();
   
   Serial.println("✅ Ready!");
   Serial.println("   Press button to toggle light");

@@ -2,12 +2,16 @@
 #include <SPI.h>
 #include <Ethernet.h>
 
+// An Ethernet client: it fetches a web page every 10 seconds and prints it. It does not pass data between networks
+
 // W5500 Pins (Standard for many ESP32 shields)
 const int ETHERNET_CS_PIN = 5;
 const int ETHERNET_RESET_PIN = -1; // Not used often
 
 byte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED };
 IPAddress ip(192, 168, 1, 100);
+
+const unsigned long ANSWER_TIMEOUT = 10000;  // ms without data until the transfer is given up
 
 EthernetClient client;
 
@@ -36,10 +40,17 @@ void loop() {
     client.println("Connection: close");
     client.println();
     
-    while(client.connected()) {
+    unsigned long lastData = millis();
+    while(client.connected() || client.available()) {
       if(client.available()) {
+        lastData = millis();
         char c = client.read();
         Serial.print(c);
+      } else if (millis() - lastData > ANSWER_TIMEOUT) {
+        Serial.println("\nNo data for 10 seconds, giving up. Is the cable connected?");
+        break;
+      } else {
+        delay(1);
       }
     }
     client.stop();

@@ -8,7 +8,6 @@ LCD Character Display (16x2 / 20x4)
 
 ### Features
 
-- ✅ BLE Support
 - ✅ Sensor Integration
 
 ## 🎯 Supported Boards
@@ -55,9 +54,15 @@ Libraries (auto-installed by PlatformIO):
 
 ## 🔌 Pin Configuration
 
-| Pin Name | GPIO |
-|----------|------|
-| BUTTON_PIN | GPIO 0 |
+| Pin Name                | GPIO                              |
+| ----------------------- | --------------------------------- |
+| BUTTON_PIN              | GPIO 0                            |
+| SDA / SCL, ESP32 DevKit | GPIO 21 / 22                      |
+| SDA / SCL, ESP32-S3     | GPIO 8 / 9                        |
+| SDA / SCL, ESP32-CAM    | GPIO 14 / 15 (without an SD card) |
+| SDA / SCL, ESP8266      | GPIO 4 / 5 (D2 / D1)              |
+
+The sketch prints the pins it uses when it starts.
 
 ## 📁 Project Structure
 

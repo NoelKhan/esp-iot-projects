@@ -7,6 +7,7 @@
 #include <Arduino.h>
 #include <SD.h>
 #include <SPI.h>
+#include <vector>
 
 #ifdef ESP32
   #include <WiFi.h>
@@ -124,19 +125,20 @@ void readLastEntries(int count = 10) {
     return;
   }
   
-  // Read all lines into array
-  String lines[100];
-  int lineCount = 0;
+  // Start near the end of a long file. No line is longer than 100 characters
+  size_t tailSize = (count + 1) * 100;
+  if (file.size() > tailSize) file.seek(file.size() - tailSize);
+  file.readStringUntil('\n');  // The header, or the rest of a line cut in two
   
-  while (file.available() && lineCount < 100) {
-    lines[lineCount++] = file.readStringUntil('\n');
+  std::vector<String> lines;  // Never more than the last "count" lines
+  while (file.available()) {
+    lines.push_back(file.readStringUntil('\n'));
+    if ((int)lines.size() > count) lines.erase(lines.begin());
   }
   file.close();
   
-  // Print last N lines
-  int start = max(0, lineCount - count);
-  for (int i = start; i < lineCount; i++) {
-    Serial.println(lines[i]);
+  for (const String& line : lines) {
+    Serial.println(line);
   }
   
   Serial.println("----------------------------------------\n");

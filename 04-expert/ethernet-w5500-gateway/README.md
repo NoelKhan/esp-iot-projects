@@ -2,13 +2,12 @@
 
 ESP32/ESP8266 Ethernet W5500 Gateway project with PlatformIO
 
+An Ethernet client example: it fetches a web page through a W5500 module every 10 seconds and prints it on the serial
+monitor. It has no web page of its own, and it is not a gateway: it does not pass data between networks.
+
 ## 📋 Overview
 
 **Category**: 04 Expert
-
-### Features
-
-- ✅ Web Dashboard
 
 ## 🎯 Supported Boards
 
@@ -28,29 +27,15 @@ ESP32/ESP8266 Ethernet W5500 Gateway project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 📚 Dependencies
 
 Libraries (auto-installed by PlatformIO):
 
 - `arduino-libraries/Ethernet`
-
-## 🌐 Web Interface
-
-After uploading, open Serial Monitor to see the device IP address, then:
-1. Connect to the same WiFi network
-2. Open browser to `http://[device-ip]`
-3. Use the web dashboard to control the device
 
 ## 📁 Project Structure
 

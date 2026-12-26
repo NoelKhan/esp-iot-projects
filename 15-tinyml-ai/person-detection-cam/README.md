@@ -2,6 +2,8 @@
 
 ESP32/ESP8266 Person Detection Cam project with PlatformIO
 
+**Outline only.** The camera works, but there is no detection model: the "detections" it prints are random numbers.
+
 ## 📋 Overview
 
 **Category**: 15 Tinyml Ai
@@ -24,16 +26,9 @@ ESP32/ESP8266 Person Detection Cam project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 📁 Project Structure
 

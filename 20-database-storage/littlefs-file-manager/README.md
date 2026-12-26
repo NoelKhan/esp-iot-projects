@@ -2,6 +2,15 @@
 
 ESP32/ESP8266 Littlefs File Manager project with PlatformIO
 
+Type these commands in the serial monitor and press Enter. If nothing happens, set the monitor to send a line ending:
+
+| Command            | What it does                                    |
+| ------------------ | ----------------------------------------------- |
+| `list`             | Lists the files                                 |
+| `read /name`       | Prints a file                                   |
+| `write /name text` | Writes one line of text, replacing the old file |
+| `delete /name`     | Deletes a file                                  |
+
 ## 📋 Overview
 
 **Category**: 20 Database Storage
@@ -28,16 +37,9 @@ ESP32/ESP8266 Littlefs File Manager project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 📁 Project Structure
 

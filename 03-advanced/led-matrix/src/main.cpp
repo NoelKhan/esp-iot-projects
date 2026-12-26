@@ -18,6 +18,7 @@
 #endif
 
 #include <ESPAsyncWebServer.h>
+#include <atomic>
 
 // ============ CONFIGURATION ============
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
@@ -45,6 +46,35 @@ textEffect_t scrollEffect = PA_SCROLL_LEFT;
 textPosition_t scrollAlign = PA_LEFT;
 
 bool animationRunning = false;
+
+// ============ REQUESTS FROM THE WEB PAGE ============
+// Web handlers only put a request in this line. loop() carries them out in order, because the display library
+// must not be used from two places at the same time.
+enum Action { SHOW_MESSAGE, SET_SPEED, SET_BRIGHTNESS, SET_EFFECT, SHOW_ICON, SHOW_CLOCK, CLEAR_DISPLAY };
+
+struct WebRequest {
+  Action action;
+  int number;
+  String text;
+};
+
+#define MAX_WAITING 8
+WebRequest waiting[MAX_WAITING];
+std::atomic<int> nextIn(0);   // Only the web handlers change this
+std::atomic<int> nextOut(0);  // Only loop() changes this
+
+void askFor(AsyncWebServerRequest *request, Action action, int number, const String& text) {
+  int after = (nextIn + 1) % MAX_WAITING;
+  if (after == nextOut) {
+    request->send(503, "text/plain", "Busy, try again");
+    return;
+  }
+  waiting[nextIn].action = action;
+  waiting[nextIn].number = number;
+  waiting[nextIn].text = text;
+  nextIn = after;
+  request->send(202, "text/plain", "OK");
+}
 
 // ============ ANIMATIONS ============
 const uint8_t PROGMEM heart[] = {
@@ -214,7 +244,7 @@ const char index_html[] PROGMEM = R"rawliteral(
       <button onclick="showIcon('heart')">❤️ Heart</button>
       <button onclick="showIcon('smiley')">😊 Smiley</button>
       <button onclick="showClock()">🕐 Clock</button>
-      <button onclick="clear()">🗑️ Clear</button>
+      <button onclick="clearDisplay()">🗑️ Clear</button>
     </div>
   </div>
   
@@ -249,7 +279,7 @@ const char index_html[] PROGMEM = R"rawliteral(
       document.getElementById('preview').textContent = 'CLOCK';
     }
     
-    function clear() {
+    function clearDisplay() {  // Not "clear": in a button that would be the browser's own document.clear()
       fetch('/api/clear');
       document.getElementById('preview').textContent = '';
     }
@@ -257,6 +287,43 @@ const char index_html[] PROGMEM = R"rawliteral(
 </body>
 </html>
 )rawliteral";
+
+// ============ CARRYING OUT REQUESTS ============
+void carryOut(const WebRequest& r) {
+  switch (r.action) {
+    case SHOW_MESSAGE:
+      currentMessage = r.text;
+      display.displaySuspend(false);
+      display.displayText(currentMessage.c_str(), scrollAlign, scrollSpeed, 0, scrollEffect, scrollEffect);
+      Serial.println("Message: " + currentMessage);
+      break;
+    case SET_SPEED:
+      scrollSpeed = constrain(r.number, 0, 255);
+      display.setSpeed(scrollSpeed);
+      Serial.printf("Speed: %d\n", scrollSpeed);
+      break;
+    case SET_BRIGHTNESS:
+      intensity = constrain(r.number, 0, 15);
+      display.setIntensity(intensity);
+      Serial.printf("Brightness: %d\n", intensity);
+      break;
+    case SET_EFFECT:
+      setEffect(r.number);
+      break;
+    case SHOW_ICON:
+      if (r.text == "heart") showCustom(heart);
+      else if (r.text == "smiley") showCustom(smiley);
+      else if (r.text == "skull") showCustom(skull);
+      break;
+    case SHOW_CLOCK:
+      showClock();
+      break;
+    case CLEAR_DISPLAY:
+      display.displayClear();
+      display.displaySuspend(true);  // stay blank until the next message
+      break;
+  }
+}
 
 // ============ SETUP ============
 void setup() {
@@ -296,60 +363,36 @@ void setup() {
   });
   
   server.on("/api/message", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("text")) {
-      currentMessage = request->getParam("text")->value();
-      display.displaySuspend(false);
-      display.displayText(currentMessage.c_str(), scrollAlign, scrollSpeed, 0, scrollEffect, scrollEffect);
-      Serial.println("Message: " + currentMessage);
-    }
-    request->send(200, "text/plain", "OK");
+    if (request->hasParam("text")) askFor(request, SHOW_MESSAGE, 0, request->getParam("text")->value());
+    else request->send(400, "text/plain", "text is missing");
   });
   
   server.on("/api/speed", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("value")) {
-      scrollSpeed = request->getParam("value")->value().toInt();
-      display.setSpeed(scrollSpeed);
-      Serial.printf("Speed: %d\n", scrollSpeed);
-    }
-    request->send(200, "text/plain", "OK");
+    if (request->hasParam("value")) askFor(request, SET_SPEED, request->getParam("value")->value().toInt(), "");
+    else request->send(400, "text/plain", "value is missing");
   });
   
   server.on("/api/brightness", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("value")) {
-      intensity = request->getParam("value")->value().toInt();
-      display.setIntensity(intensity);
-      Serial.printf("Brightness: %d\n", intensity);
-    }
-    request->send(200, "text/plain", "OK");
+    if (request->hasParam("value")) askFor(request, SET_BRIGHTNESS, request->getParam("value")->value().toInt(), "");
+    else request->send(400, "text/plain", "value is missing");
   });
   
   server.on("/api/effect", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("id")) {
-      int id = request->getParam("id")->value().toInt();
-      setEffect(id);
-    }
-    request->send(200, "text/plain", "OK");
+    if (request->hasParam("id")) askFor(request, SET_EFFECT, request->getParam("id")->value().toInt(), "");
+    else request->send(400, "text/plain", "id is missing");
   });
   
   server.on("/api/icon", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (request->hasParam("name")) {
-      String name = request->getParam("name")->value();
-      if (name == "heart") showCustom(heart);
-      else if (name == "smiley") showCustom(smiley);
-      else if (name == "skull") showCustom(skull);
-    }
-    request->send(200, "text/plain", "OK");
+    if (request->hasParam("name")) askFor(request, SHOW_ICON, 0, request->getParam("name")->value());
+    else request->send(400, "text/plain", "name is missing");
   });
   
   server.on("/api/clock", HTTP_GET, [](AsyncWebServerRequest *request){
-    showClock();
-    request->send(200, "text/plain", "OK");
+    askFor(request, SHOW_CLOCK, 0, "");
   });
   
   server.on("/api/clear", HTTP_GET, [](AsyncWebServerRequest *request){
-    display.displayClear();
-    display.displaySuspend(true);  // stay blank until the next message
-    request->send(200, "text/plain", "OK");
+    askFor(request, CLEAR_DISPLAY, 0, "");
   });
   
   server.begin();
@@ -363,6 +406,11 @@ void setup() {
 
 // ============ LOOP ============
 void loop() {
+  while (nextOut != nextIn) {
+    carryOut(waiting[nextOut]);
+    nextOut = (nextOut + 1) % MAX_WAITING;
+  }
+  
   if (display.displayAnimate()) {
     // Animation complete - restart
     display.displayReset();

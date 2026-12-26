@@ -2,6 +2,9 @@
 
 Load Cell Weight Scale (HX711)
 
+Calibrate it once: press Tare with nothing on the scale, put a known weight on it and enter that weight in grams. Calibrate again
+if you did so with a version from before 26 December 2026, because that one calculated the factor wrongly.
+
 ## 📋 Overview
 
 **Category**: 02 Intermediate
@@ -9,7 +12,6 @@ Load Cell Weight Scale (HX711)
 ### Features
 
 - ✅ Web Dashboard
-- ✅ BLE Support
 
 ## 🎯 Supported Boards
 
@@ -55,14 +57,15 @@ Libraries (auto-installed by PlatformIO):
 
 ## 🔌 Pin Configuration
 
-| Pin Name | GPIO |
-|----------|------|
+| Pin Name          | GPIO    |
+| ----------------- | ------- |
 | LOADCELL_DOUT_PIN | GPIO 16 |
-| LOADCELL_SCK_PIN | GPIO 4 |
+| LOADCELL_SCK_PIN  | GPIO 4  |
 
 ## 🌐 Web Interface
 
 After uploading, open Serial Monitor to see the device IP address, then:
+
 1. Connect to the same WiFi network
 2. Open browser to `http://[device-ip]`
 3. Use the web dashboard to control the device
