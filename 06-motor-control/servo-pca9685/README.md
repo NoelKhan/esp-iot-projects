@@ -1,6 +1,9 @@
 # 🔧 Servo Pca9685
 
-ESP32/ESP8266 Servo Pca9685 project with PlatformIO
+Moves 16 servos on a PCA9685 board, one after the other.
+
+The pulses stay between 1000 and 2000 µs, which is safe for common servos. Many can turn further, but a servo pushed past its
+end stop gets hot and breaks, so change `SERVO_MIN_US` and `SERVO_MAX_US` in small steps. Give the servos their own 5 V supply.
 
 ## 📋 Overview
 

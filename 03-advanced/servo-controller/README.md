@@ -31,13 +31,26 @@ Multi-Servo Controller
 2. **Configure** WiFi credentials in `src/main.cpp`:
 
    ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
+   const char* ssid = "your-ssid";
+   const char* password = "your-password";
+   const char* WEB_PASSWORD = "your-own-password";  // 8 characters or more
    ```
 
 3. **Build**: `pio run`
 4. **Upload**: `pio run -t upload`
 5. **Monitor**: `pio device monitor`
+
+## 🔒 Login
+
+The web page asks for a login: user `admin`, with the `WEB_PASSWORD` you set. While that is still `changeme` or shorter than
+8 characters, the page refuses everything.
+
+The page uses plain HTTP. Someone who can record the traffic can reuse a login, so use it only on a network
+you trust and don't open it to the internet. The login was checked on a computer with a simulated board, not on a real one.
+
+Scripts have to send a `POST` to `/servo?id=0&angle=90` with the login and the header `X-Web-UI: 1`.
+
+Don't use it for a door lock or anything else that must be secure or safe.
 
 ## 📚 Dependencies
 
@@ -50,6 +63,7 @@ Libraries (auto-installed by PlatformIO):
 ## 🌐 Web Interface
 
 After uploading, open Serial Monitor to see the device IP address, then:
+
 1. Connect to the same WiFi network
 2. Open browser to `http://[device-ip]`
 3. Use the web dashboard to control the device

@@ -5,10 +5,10 @@
 // I2C Address usually 0x40
 Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver();
 
-#define SERVO_MIN  150 // This is the 'minimum' pulse length count (out of 4096)
-#define SERVO_MAX  600 // This is the 'maximum' pulse length count (out of 4096)
-#define USMIN  600 // This is the rounded 'minimum' microsecond length based on the minimum pulse of 150
-#define USMAX  2400 // This is the rounded 'maximum' microsecond length based on the maximum pulse of 600
+// Pulse length in microseconds at the two ends. 1000 to 2000 is safe for common servos. Many can go further, up to about
+// 600 to 2400, but a servo pushed past its end stop hums, gets hot and breaks. Widen the range in small steps
+#define SERVO_MIN_US 1000
+#define SERVO_MAX_US 2000
 #define SERVO_FREQ 50 // Analog servos run at ~50 Hz updates
 
 void setup() {
@@ -23,13 +23,11 @@ void setup() {
 }
 
 void loop() {
-  // Drive each servo one at a time using setPWM()
-  for (uint8_t pwmnum=0; pwmnum < 16; pwmnum++) {
-    pwm.setPWM(pwmnum, 0, SERVO_MIN);
+  // Drive each servo one at a time, so they do not all draw their starting current at once
+  for (uint8_t servo = 0; servo < 16; servo++) {
+    pwm.writeMicroseconds(servo, SERVO_MIN_US);
+    delay(500);
+    pwm.writeMicroseconds(servo, SERVO_MAX_US);
+    delay(500);
   }
-  delay(1000);
-  for (uint8_t pwmnum=0; pwmnum < 16; pwmnum++) {
-    pwm.setPWM(pwmnum, 0, SERVO_MAX);
-  }
-  delay(1000);
 }

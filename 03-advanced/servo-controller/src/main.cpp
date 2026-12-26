@@ -8,38 +8,50 @@
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
 #include <ESP32Servo.h>
+#include <atomic>
 
 const char* ssid = "YOUR_WIFI_SSID";
 const char* password = "YOUR_WIFI_PASSWORD";
 
+// Login for the web page. The page refuses everything until you set your own password (8 characters or more)
+const char* WEB_USER = "admin";
+const char* WEB_PASSWORD = "changeme";
+
 #define NUM_SERVOS 4
 Servo servos[NUM_SERVOS];
 int servoPins[NUM_SERVOS] = {12, 13, 14, 15};
-int servoPos[NUM_SERVOS] = {90, 90, 90, 90};
+int servoPos[NUM_SERVOS] = {90, 90, 90, 90};                // Where they are
+std::atomic<int> servoTarget[NUM_SERVOS] = {{90}, {90}, {90}, {90}};  // Where the web page wants them
 
 AsyncWebServer server(80);
 
-void setServo(int index, int angle, int speed = 10) {
-  if (index >= NUM_SERVOS) return;
-  
-  angle = constrain(angle, 0, 180);
-  int current = servoPos[index];
-  
-  // Smooth movement
-  if (current < angle) {
-    for (int pos = current; pos <= angle; pos++) {
-      servos[index].write(pos);
-      delay(speed);
-    }
-  } else {
-    for (int pos = current; pos >= angle; pos--) {
-      servos[index].write(pos);
-      delay(speed);
-    }
+// ============ LOGIN ============
+// Returns 0 if the request may go on, otherwise the HTTP code to refuse it with.
+// A request that changes something also needs the X-Web-UI header. Another website cannot add it, so it cannot use a
+// login that the browser remembers.
+int whyRefused(AsyncWebServerRequest *request) {
+  if (strcmp(WEB_PASSWORD, "changeme") == 0 || strlen(WEB_PASSWORD) < 8) return 403;
+  if (!request->authenticate(WEB_USER, WEB_PASSWORD)) return 401;
+  if (request->method() != HTTP_GET && !request->hasHeader("X-Web-UI")) return 403;
+  return 0;
+}
+
+// Runs before every page.
+void checkLogin(AsyncWebServerRequest *request, ArMiddlewareNext next) {
+  int code = whyRefused(request);
+  if (code == 0) next();
+  else if (code == 401) request->requestAuthentication();
+  else request->send(code, "text/plain", "Refused. Set your own WEB_PASSWORD (8 characters or more) in src/main.cpp and use the web page.");
+}
+
+// Whole numbers from 0 to max only. Anything else is refused, so a typing mistake cannot move a servo
+bool parseNumber(const String& text, int max, int& number) {
+  if (text.length() < 1 || text.length() > 3) return false;
+  for (unsigned int i = 0; i < text.length(); i++) {
+    if (text.charAt(i) < '0' || text.charAt(i) > '9') return false;
   }
-  
-  servoPos[index] = angle;
-  Serial.printf("Servo %d → %d°\n", index + 1, angle);
+  number = text.toInt();
+  return number <= max;
 }
 
 const char html[] PROGMEM = R"rawliteral(
@@ -55,6 +67,7 @@ button{background:#10b981;color:#000;border:none;padding:10px 20px;margin:5px;cu
 <h1>🎮 Servo Controller</h1>
 <div id="servos"></div>
 <script>
+const CHANGE={method:'POST',headers:{'X-Web-UI':'1'}};  // For requests that change something
 const numServos=4;
 const servos=document.getElementById('servos');
 for(let i=0;i<numServos;i++){
@@ -69,7 +82,7 @@ for(let i=0;i<numServos;i++){
     </div>`;
 }
 function move(i,angle){
-  fetch('/servo?id='+i+'&angle='+angle);
+  fetch('/servo?id='+i+'&angle='+angle,CHANGE);
   document.getElementById('angle'+i).textContent=angle+'°';
 }
 function preset(i,angle){
@@ -94,16 +107,20 @@ void setup() {
   while (WiFi.status() != WL_CONNECTED) delay(500);
   Serial.println("✅ WiFi: " + WiFi.localIP().toString());
   
+  server.addMiddleware(checkLogin);
+  
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *r){ 
     r->send(200, "text/html", html); 
   });
   
-  server.on("/servo", HTTP_GET, [](AsyncWebServerRequest *r){
-    if (r->hasParam("id") && r->hasParam("angle")) {
-      int id = r->getParam("id")->value().toInt();
-      int angle = r->getParam("angle")->value().toInt();
-      setServo(id, angle, 5);
+  server.on("/servo", HTTP_POST, [](AsyncWebServerRequest *r){
+    int id, angle;
+    if (!r->hasParam("id") || !parseNumber(r->getParam("id")->value(), NUM_SERVOS - 1, id) ||
+        !r->hasParam("angle") || !parseNumber(r->getParam("angle")->value(), 180, angle)) {
+      r->send(400, "text/plain", "id must be 0 to 3 and angle 0 to 180");
+      return;
     }
+    servoTarget[id] = angle;  // loop() moves it there
     r->send(200, "text/plain", "OK");
   });
   
@@ -112,7 +129,15 @@ void setup() {
 }
 
 void loop() {
-  delay(10);
+  // Smooth movement: one degree at a time
+  for (int i = 0; i < NUM_SERVOS; i++) {
+    int target = servoTarget[i];
+    if (servoPos[i] == target) continue;
+    servoPos[i] += servoPos[i] < target ? 1 : -1;
+    servos[i].write(servoPos[i]);
+    if (servoPos[i] == target) Serial.printf("Servo %d → %d°\n", i + 1, target);
+  }
+  delay(5);
 }
 
 /*
@@ -143,6 +168,5 @@ void loop() {
  * - Pan/tilt camera
  * - Animatronics
  * - RC vehicles
- * - Door locks
  * - Solar trackers
  */
