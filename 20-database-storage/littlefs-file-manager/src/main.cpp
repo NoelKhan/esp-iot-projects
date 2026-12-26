@@ -67,6 +67,8 @@ void handleCommand(String line) {
   else printHelp();
 }
 
+#define MAX_LINE 1000
+
 void setup() {
   Serial.begin(115200);
   
@@ -85,15 +87,27 @@ void setup() {
 void loop() {
   // Collect a command and run it only after Enter, however slowly it is typed
   static String line;
+  static bool tooLong = false;
   while (Serial.available()) {
     char c = Serial.read();
     if (c == '\r' || c == '\n') {
       if (line.length() > 0) {
         Serial.println();
-        handleCommand(line);
+        if (tooLong) Serial.printf("Line too long (at most %d characters), nothing done\n", MAX_LINE);
+        else handleCommand(line);
       }
       line = "";
-    } else if (line.length() < 1000) {
+      tooLong = false;
+    } else if (c == '\b' || c == 0x7f) {  // Backspace
+      if (line.length() > 0) {
+        line.remove(line.length() - 1);
+        Serial.print("\b \b");
+      }
+    } else if ((uint8_t)c < 32) {
+      // Other control characters are not part of a command
+    } else if (line.length() >= MAX_LINE) {
+      tooLong = true;
+    } else {
       line += c;
       Serial.print(c);  // Show what is typed: most serial monitors do not
     }

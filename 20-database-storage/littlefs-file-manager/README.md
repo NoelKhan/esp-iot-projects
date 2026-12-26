@@ -3,7 +3,7 @@
 ESP32/ESP8266 Littlefs File Manager project with PlatformIO
 
 Type these commands in the serial monitor and press Enter. A command only runs after Enter, so in
-the Arduino IDE choose "New Line" as the line ending:
+the Arduino IDE choose "New Line" as the line ending. A line can have at most 1000 characters:
 
 | Command            | What it does                                    |
 | ------------------ | ----------------------------------------------- |
