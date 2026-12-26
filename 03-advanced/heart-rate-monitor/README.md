@@ -1,6 +1,9 @@
 # 🔧 Heart Rate Monitor
 
-Heart Rate Monitor (MAX30102)
+Shows your heart rate on a web page, measured with a MAX30102 sensor on a fingertip.
+
+**Not a medical device.** The number can be wrong, and the sketch has not been tried on a real board. It does not measure
+blood oxygen (SpO2). Do not use it to judge anybody's health.
 
 ## 📋 Overview
 
@@ -51,6 +54,7 @@ Libraries (auto-installed by PlatformIO):
 ## 🌐 Web Interface
 
 After uploading, open Serial Monitor to see the device IP address, then:
+
 1. Connect to the same WiFi network
 2. Open browser to `http://[device-ip]`
 3. Use the web dashboard to control the device

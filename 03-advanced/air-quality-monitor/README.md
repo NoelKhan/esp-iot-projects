@@ -2,7 +2,12 @@
 
 **Monitor PM2.5, VOCs, CO2, temperature, and humidity**
 
-Build professional indoor air quality stations with web dashboard!
+Ideas and examples for indoor air quality stations.
+
+**What the sketch in `src/main.cpp` does**: shows PM2.5 and PM10 from a PMS5003 and TVOC and estimated CO2 from a CCS811 on a
+web page. It has no temperature or humidity, no alerts and no real CO2 sensor. A value without a working sensor is shown as `--`.
+It compiles, but it has not been tested with real sensors. Do not use it as a safety device: it does not warn of carbon
+monoxide, gas or smoke. Everything else on this page is background and example code that is not part of the sketch.
 
 ---
 
@@ -11,12 +16,14 @@ Build professional indoor air quality stations with web dashboard!
 ### Health Impact
 
 **Poor air quality causes**:
+
 - Respiratory problems (asthma, allergies)
 - Headaches, fatigue
 - Reduced cognitive performance
 - Long-term: cardiovascular disease, cancer
 
 **Common indoor pollutants**:
+
 - **PM2.5/PM10**: Particulate matter (dust, smoke, pollen)
 - **VOCs**: Volatile organic compounds (paint, cleaners, furniture)
 - **CO2**: Carbon dioxide (indicates poor ventilation)
@@ -27,15 +34,15 @@ Build professional indoor air quality stations with web dashboard!
 
 ### What to Measure
 
-| Parameter | Sensor | Good Level | Unhealthy | Source |
-|-----------|--------|------------|-----------|--------|
-| **PM2.5** | PMS5003, SDS011 | <12 µg/m³ | >35 µg/m³ | Smoke, dust, pollen |
-| **PM10** | PMS5003, SDS011 | <50 µg/m³ | >150 µg/m³ | Dust, pollen |
-| **VOCs** | CCS811, SGP30 | <400 ppb | >1000 ppb | Paint, cleaners, furniture |
-| **CO2** | SCD30, MH-Z19 | <800 ppm | >1500 ppm | Breathing, poor ventilation |
-| **Temperature** | BME680, DHT22 | 18-24°C | <15 or >30°C | Comfort |
-| **Humidity** | BME680, DHT22 | 40-60% | <30% or >70% | Mold risk (high), dry (low) |
-| **Formaldehyde** | ZE08-CH2O | <0.08 mg/m³ | >0.3 mg/m³ | Furniture, flooring |
+| Parameter        | Sensor          | Good Level  | Unhealthy    | Source                      |
+| ---------------- | --------------- | ----------- | ------------ | --------------------------- |
+| **PM2.5**        | PMS5003, SDS011 | <12 µg/m³   | >35 µg/m³    | Smoke, dust, pollen         |
+| **PM10**         | PMS5003, SDS011 | <50 µg/m³   | >150 µg/m³   | Dust, pollen                |
+| **VOCs**         | CCS811, SGP30   | <400 ppb    | >1000 ppb    | Paint, cleaners, furniture  |
+| **CO2**          | SCD30, MH-Z19   | <800 ppm    | >1500 ppm    | Breathing, poor ventilation |
+| **Temperature**  | BME680, DHT22   | 18-24°C     | <15 or >30°C | Comfort                     |
+| **Humidity**     | BME680, DHT22   | 40-60%      | <30% or >70% | Mold risk (high), dry (low) |
+| **Formaldehyde** | ZE08-CH2O       | <0.08 mg/m³ | >0.3 mg/m³   | Furniture, flooring         |
 
 ---
 
@@ -44,6 +51,7 @@ Build professional indoor air quality stations with web dashboard!
 ### Budget Setup ($50-100)
 
 **Sensors**:
+
 - **PMS5003** (PM2.5/PM10): $15-25
 - **CCS811** (VOC/eCO2): $10-15
 - **DHT22** (temp/humidity): $5-10
@@ -57,6 +65,7 @@ Build professional indoor air quality stations with web dashboard!
 ### Professional Setup ($150-300)
 
 **Sensors**:
+
 - **PMS5003** or **SDS011** (PM2.5/PM10): $20-35
 - **BME680** (temp/humidity/VOC/pressure): $20-30
 - **SCD30** (CO2/temp/humidity): $50-70 (true CO2, not estimated!)
@@ -100,7 +109,8 @@ SET        →  GPIO 4 (sleep control, optional)
 
 ### 2. CCS811 (VOC Sensor)
 
-**What it measures**: 
+**What it measures**:
+
 - **TVOC**: Total Volatile Organic Compounds (ppb)
 - **eCO2**: Equivalent CO2 (estimated, 400-8192 ppm)
 
@@ -147,6 +157,7 @@ WAK        →  GND (always awake)
 **Price**: $50-70
 
 **Why better than CCS811**:
+
 - ✅ Real CO2 (not estimated)
 - ✅ Much more accurate
 - ✅ Includes temp + humidity
@@ -208,7 +219,7 @@ SCL        →  GPIO 22
 platform = espressif32
 board = esp32dev
 framework = arduino
-lib_deps = 
+lib_deps =
     adafruit/Adafruit CCS811 Library@^1.1.1
     adafruit/Adafruit BME680 Library@^2.0.2
     adafruit/Adafruit SSD1306@^2.5.7
@@ -241,30 +252,30 @@ PMSData pmsData;
 void setup() {
     Serial.begin(115200);
     Serial2.begin(9600, SERIAL_8N1, PMS_RX, PMS_TX);
-    
+
     Serial.println("PMS5003 Air Quality Monitor");
 }
 
 bool readPMSData(PMSData* data) {
     // Wait for start bytes (0x42 0x4D)
     if (Serial2.available() < 32) return false;
-    
+
     uint8_t buffer[32];
     uint16_t sum = 0;
-    
+
     // Read 32 bytes
     for (int i = 0; i < 32; i++) {
         buffer[i] = Serial2.read();
         if (i < 30) sum += buffer[i];  // Checksum excludes last 2 bytes
     }
-    
+
     // Verify start bytes
     if (buffer[0] != 0x42 || buffer[1] != 0x4D) return false;
-    
+
     // Verify checksum
     uint16_t checksum = (buffer[30] << 8) | buffer[31];
     if (sum != checksum) return false;
-    
+
     // Parse data (big-endian)
     data->pm1_0_standard = (buffer[4] << 8) | buffer[5];
     data->pm2_5_standard = (buffer[6] << 8) | buffer[7];
@@ -272,7 +283,7 @@ bool readPMSData(PMSData* data) {
     data->pm1_0_env = (buffer[10] << 8) | buffer[11];
     data->pm2_5_env = (buffer[12] << 8) | buffer[13];
     data->pm10_env = (buffer[14] << 8) | buffer[15];
-    
+
     return true;
 }
 
@@ -283,7 +294,7 @@ void loop() {
         Serial.printf("PM2.5:  %d µg/m³\n", pmsData.pm2_5_env);
         Serial.printf("PM10:   %d µg/m³\n", pmsData.pm10_env);
         Serial.println();
-        
+
         // Air quality rating
         if (pmsData.pm2_5_env < 12) {
             Serial.println("Air Quality: GOOD");
@@ -295,7 +306,7 @@ void loop() {
             Serial.println("Air Quality: UNHEALTHY");
         }
     }
-    
+
     delay(2000);
 }
 ```
@@ -355,7 +366,7 @@ struct SensorData {
 void setup() {
     Serial.begin(115200);
     Wire.begin();
-    
+
     // Initialize sensors
     if (!ccs.begin()) {
         Serial.println("CCS811 not found!");
@@ -366,14 +377,14 @@ void setup() {
     if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
         Serial.println("OLED not found!");
     }
-    
+
     // BME680 oversampling
     bme.setTemperatureOversampling(BME680_OS_8X);
     bme.setHumidityOversampling(BME680_OS_2X);
     bme.setPressureOversampling(BME680_OS_4X);
     bme.setIIRFilterSize(BME680_FILTER_SIZE_3);
     bme.setGasHeater(320, 150);  // 320°C for 150ms
-    
+
     // Connect WiFi
     WiFi.begin(ssid, password);
     while (WiFi.status() != WL_CONNECTED) {
@@ -381,12 +392,12 @@ void setup() {
     }
     Serial.print("IP: ");
     Serial.println(WiFi.localIP());
-    
+
     // Web server routes
     server.on("/", handleRoot);
     server.on("/data", handleData);
     server.begin();
-    
+
     display.clearDisplay();
     display.setTextSize(1);
     display.setTextColor(SSD1306_WHITE);
@@ -395,7 +406,7 @@ void setup() {
 
 void loop() {
     server.handleClient();
-    
+
     // Read sensors every 2 seconds
     static unsigned long lastRead = 0;
     if (millis() - lastRead > 2000) {
@@ -406,11 +417,14 @@ void loop() {
 }
 
 void readSensors() {
-    // Read PMS5003 (PM data)
-    // [PMS reading code from previous example]
-    sensorData.pm2_5 = 12;  // Placeholder
-    sensorData.pm10 = 18;
-    
+    // Read PMS5003 (PM data). Copy PMSData, readPMSData() and the Serial2.begin() line from Project 1.
+    // Until the first reading arrives, the values are 0 and mean nothing
+    PMSData pms;
+    if (readPMSData(&pms)) {
+        sensorData.pm2_5 = pms.pm2_5_env;
+        sensorData.pm10 = pms.pm10_env;
+    }
+
     // Read CCS811 (VOC + eCO2)
     if (ccs.available()) {
         if (!ccs.readData()) {
@@ -418,7 +432,7 @@ void readSensors() {
             sensorData.eco2 = ccs.geteCO2();
         }
     }
-    
+
     // Read BME680 (temp, humidity, pressure)
     if (bme.performReading()) {
         sensorData.temp = bme.temperature;
@@ -431,14 +445,14 @@ void updateDisplay() {
     display.clearDisplay();
     display.setCursor(0, 0);
     display.setTextSize(1);
-    
+
     display.printf("PM2.5: %d ug/m3\n", sensorData.pm2_5);
     display.printf("PM10:  %d ug/m3\n", sensorData.pm10);
     display.printf("VOC:   %d ppb\n", sensorData.tvoc);
     display.printf("CO2:   %d ppm\n", sensorData.eco2);
     display.printf("Temp:  %.1fC\n", sensorData.temp);
     display.printf("Hum:   %.0f%%\n", sensorData.humidity);
-    
+
     // Air quality status
     display.setTextSize(2);
     display.setCursor(0, 56);
@@ -449,7 +463,7 @@ void updateDisplay() {
     } else {
         display.print("BAD");
     }
-    
+
     display.display();
 }
 
@@ -515,9 +529,9 @@ void handleRoot() {
 <body>
     <div class="container">
         <h1>🌱 Air Quality Monitor</h1>
-        
+
         <div id="status" class="status">Loading...</div>
-        
+
         <div class="metric">
             <div class="metric-name">PM2.5</div>
             <div>
@@ -525,7 +539,7 @@ void handleRoot() {
                 <span class="metric-unit">µg/m³</span>
             </div>
         </div>
-        
+
         <div class="metric">
             <div class="metric-name">PM10</div>
             <div>
@@ -533,7 +547,7 @@ void handleRoot() {
                 <span class="metric-unit">µg/m³</span>
             </div>
         </div>
-        
+
         <div class="metric">
             <div class="metric-name">VOC</div>
             <div>
@@ -541,7 +555,7 @@ void handleRoot() {
                 <span class="metric-unit">ppb</span>
             </div>
         </div>
-        
+
         <div class="metric">
             <div class="metric-name">CO2 (est)</div>
             <div>
@@ -549,7 +563,7 @@ void handleRoot() {
                 <span class="metric-unit">ppm</span>
             </div>
         </div>
-        
+
         <div class="metric">
             <div class="metric-name">Temperature</div>
             <div>
@@ -557,7 +571,7 @@ void handleRoot() {
                 <span class="metric-unit">°C</span>
             </div>
         </div>
-        
+
         <div class="metric">
             <div class="metric-name">Humidity</div>
             <div>
@@ -578,7 +592,7 @@ void handleRoot() {
                     document.getElementById('eco2').textContent = data.eco2;
                     document.getElementById('temp').textContent = data.temp.toFixed(1);
                     document.getElementById('humidity').textContent = data.humidity.toFixed(0);
-                    
+
                     // Air quality status
                     const statusEl = document.getElementById('status');
                     if (data.pm2_5 < 12) {
@@ -593,14 +607,14 @@ void handleRoot() {
                     }
                 });
         }
-        
+
         updateData();
         setInterval(updateData, 2000);  // Update every 2 seconds
     </script>
 </body>
 </html>
 )rawliteral";
-    
+
     server.send(200, "text/html", html);
 }
 
@@ -613,7 +627,7 @@ void handleData() {
     json += "\"temp\":" + String(sensorData.temp, 1) + ",";
     json += "\"humidity\":" + String(sensorData.humidity, 1);
     json += "}";
-    
+
     server.send(200, "application/json", json);
 }
 ```
@@ -627,11 +641,13 @@ void handleData() {
 ### 1. Smart Home Air Quality
 
 **Product**: Complete air quality monitor
+
 - Hardware cost: $80-120
 - **Sell for**: $200-400
 - Target: Health-conscious homeowners
 
 **Features**:
+
 - Real-time monitoring
 - Alerts (SMS/email when poor air)
 - Integration with Home Assistant
@@ -642,6 +658,7 @@ void handleData() {
 ### 2. Office Air Quality System
 
 **Service**: Install multi-room monitoring
+
 - 5-20 monitors per building
 - Central dashboard (shows all rooms)
 - Historical data + reports
@@ -655,6 +672,7 @@ void handleData() {
 ### 3. Data Logging Service
 
 **Subscription model**:
+
 - Sell hardware: $150-250
 - Cloud storage + analysis: $5-15/month
 - Generate PDF reports (monthly)
@@ -666,16 +684,19 @@ void handleData() {
 ## 📚 Resources
 
 **Sensors**:
+
 - **PMS5003**: $15-25 (Adafruit, Amazon)
 - **SCD30**: $50-70 (CO2 sensor, best accuracy)
 - **CCS811**: $10-15 (VOC sensor)
 - **BME680**: $20-30 (4-in-1 environmental)
 
 **Documentation**:
+
 - PMS5003 datasheet: http://www.aqmd.gov/docs/default-source/aq-spec/resources-page/plantower-pms5003-manual_v2-3.pdf
 - SCD30 library: https://github.com/adafruit/Adafruit_SCD30
 
 **YouTube**:
+
 - "ESP32 Air Quality Monitor" (Andreas Spiess)
 - "Build Air Quality Sensor" (DroneBot Workshop)
 

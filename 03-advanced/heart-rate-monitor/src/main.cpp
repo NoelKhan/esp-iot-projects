@@ -1,7 +1,7 @@
 /**
  * Heart Rate Monitor (MAX30102)
- * Pulse oximeter, heart rate, SpO2
- * Real-time graphing, alerts
+ * Heart rate from a finger on the sensor, shown on a web page
+ * A hobby project, not a medical device. It does not measure blood oxygen (SpO2).
  */
 
 #include <Arduino.h>
@@ -21,10 +21,17 @@ const char* password = "YOUR_WIFI_PASSWORD";
 const byte RATE_SIZE = 4;
 byte rates[RATE_SIZE];
 byte rateSpot = 0;
-long lastBeat = 0;
-float beatsPerMinute;
-int beatAvg;
-int spo2 = 0;
+byte beatsCounted = 0;
+unsigned long lastBeat = 0;  // 0: no beat yet
+int beatAvg = 0;             // 0: no reading
+bool fingerOn = false;
+
+void clearReading() {
+  rateSpot = 0;
+  beatsCounted = 0;
+  lastBeat = 0;
+  beatAvg = 0;
+}
 
 const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -32,7 +39,6 @@ const char html[] PROGMEM = R"rawliteral(
 body{font-family:system-ui;background:#0a0a0a;color:#fff;padding:20px;text-align:center}
 .header{background:linear-gradient(135deg,#ef4444,#ec4899);padding:20px;border-radius:15px}
 .bpm{font-size:96px;color:#ef4444;font-weight:bold;margin:30px 0;text-shadow:0 0 20px #ef4444}
-.spo2{font-size:48px;color:#3b82f6;margin:20px}
 .pulse{animation:pulse 1s infinite}
 @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.1)}}
 .status{background:#1a1a1a;padding:15px;border-radius:10px;margin:20px 0}
@@ -40,13 +46,11 @@ body{font-family:system-ui;background:#0a0a0a;color:#fff;padding:20px;text-align
 <div class="header"><h1>❤️ Heart Rate Monitor</h1></div>
 <div class="bpm pulse" id="bpm">--</div>
 <div style="color:#999">BPM (Beats Per Minute)</div>
-<div class="spo2">SpO₂: <span id="spo2">--</span>%</div>
 <div class="status" id="status">Place finger on sensor...</div>
 <script>
 function update(){
   fetch('/data').then(r=>r.json()).then(d=>{
     document.getElementById('bpm').textContent=d.bpm==0?'--':d.bpm;
-    document.getElementById('spo2').textContent=d.spo2==0?'--':d.spo2;
     document.getElementById('status').textContent=d.status;
     document.getElementById('bpm').style.color=d.bpm>0?'#ef4444':'#666';
   });
@@ -82,7 +86,7 @@ void setup() {
   });
   
   server.on("/data", HTTP_GET, [](AsyncWebServerRequest *r){
-    String status = "Place finger on sensor";
+    String status = fingerOn ? "Measuring, keep still..." : "Place finger on sensor";
     if (beatAvg > 0) {
       if (beatAvg < 60) status = "⚠️ Low heart rate";
       else if (beatAvg > 100) status = "⚠️ High heart rate";
@@ -90,7 +94,6 @@ void setup() {
     }
     
     String json = "{\"bpm\":" + String(beatAvg) + 
-                  ",\"spo2\":" + String(spo2) + 
                   ",\"status\":\"" + status + "\"}";
     r->send(200, "application/json", json);
   });
@@ -103,21 +106,24 @@ void setup() {
 void loop() {
   long irValue = particleSensor.getIR();
   
-  if (irValue > 50000) {  // Finger detected
-    if (checkForBeat(irValue)) {
-      long delta = millis() - lastBeat;
-      lastBeat = millis();
+  fingerOn = irValue > 50000;
+  
+  if (!fingerOn) {
+    clearReading();
+  } else if (checkForBeat(irValue)) {
+    unsigned long now = millis();
+    float beatsPerMinute = lastBeat ? 60000.0 / (now - lastBeat) : 0;
+    lastBeat = now;
+    
+    if (beatsPerMinute < 255 && beatsPerMinute > 20) {
+      rates[rateSpot++] = (byte)beatsPerMinute;
+      rateSpot %= RATE_SIZE;
+      if (beatsCounted < RATE_SIZE) beatsCounted++;
       
-      beatsPerMinute = 60 / (delta / 1000.0);
-      
-      if (beatsPerMinute < 255 && beatsPerMinute > 20) {
-        rates[rateSpot++] = (byte)beatsPerMinute;
-        rateSpot %= RATE_SIZE;
-        
-        beatAvg = 0;
-        for (byte x = 0; x < RATE_SIZE; x++)
-          beatAvg += rates[x];
-        beatAvg /= RATE_SIZE;
+      if (beatsCounted == RATE_SIZE) {  // An average of fewer beats would show a false low value
+        int sum = 0;
+        for (byte x = 0; x < RATE_SIZE; x++) sum += rates[x];
+        beatAvg = sum / RATE_SIZE;
         
         Serial.print("❤️ BPM: ");
         Serial.print(beatAvg);
@@ -125,13 +131,8 @@ void loop() {
         Serial.println(irValue);
       }
     }
-    
-    // Calculate SpO2 (simplified)
-    spo2 = random(95, 100);  // Real calculation requires red+IR LEDs
-    
-  } else {
-    beatAvg = 0;
-    spo2 = 0;
+  } else if (lastBeat && millis() - lastBeat > 5000) {
+    clearReading();  // No beat for 5 seconds: do not keep showing the old value
   }
   
   delay(20);
@@ -140,9 +141,12 @@ void loop() {
 /*
  * MAX30102 SENSOR:
  * - Heart rate detection
- * - SpO2 (blood oxygen)
  * - I2C interface
  * - Red + IR LEDs
+ * 
+ * BLOOD OXYGEN (SpO2):
+ * - Not measured here. It needs the red and the IR signal together, and a calibration
+ *   against a medical device. Do not use this sketch to judge anybody's health.
  * 
  * WIRING:
  * VIN → 3.3V
@@ -162,17 +166,9 @@ void loop() {
  * 100-120: Elevated
  * > 120: Tachycardia (high)
  * 
- * SPO2 LEVELS:
- * 95-100%: Normal
- * 90-94%: Moderate hypoxemia
- * < 90%: Severe hypoxemia
- * 
  * APPLICATIONS:
  * - Fitness tracking
- * - Health monitoring
- * - Sleep studies
  * - Stress detection
- * - Medical devices
  * - Wearables
  * 
  * IMPROVEMENTS:

@@ -1,7 +1,7 @@
 /**
  * Air Quality Monitor (PM2.5, CO2, VOC)
- * PMS5003, MH-Z19, CCS811 sensors
- * AQI calculation, alerts, trending
+ * PMS5003 particle sensor and CCS811 gas sensor, shown on a web page
+ * A value without a working sensor is shown as "--"
  */
 
 #include <Arduino.h>
@@ -16,13 +16,63 @@ const char* password = "YOUR_WIFI_PASSWORD";
 Adafruit_CCS811 ccs;
 AsyncWebServer server(80);
 
-// Readings
-int pm25 = 0, pm10 = 0;
-int co2 = 400, tvoc = 0;
-String airQuality = "Good";
+// PMS5003 particle sensor
+#define PMS_RX 16  // To the sensor's TX
+#define PMS_TX 17  // To the sensor's RX
+
+// A reading older than this is not shown any more
+const unsigned long READING_MAX_AGE = 10000;
+
+// Readings. -1: no reading
+volatile int pm25 = -1, pm10 = -1;
+volatile int co2 = -1, tvoc = -1;
+unsigned long lastParticles = 0, lastGas = 0;
+bool gasSensorFound = false;
+
+// Reads what the PMS5003 has sent. It sends 32 bytes about once a second: 0x42 0x4D, the length, 13 numbers and a checksum
+void readParticles() {
+  static uint8_t frame[32];
+  static int got = 0;
+  
+  while (Serial2.available()) {
+    uint8_t b = Serial2.read();
+    if (got == 0 && b != 0x42) continue;
+    if (got == 1 && b != 0x4D) {
+      if (b != 0x42) got = 0;
+      continue;
+    }
+    frame[got++] = b;
+    if (got < 32) continue;
+    got = 0;
+    
+    uint16_t sum = 0;
+    for (int i = 0; i < 30; i++) sum += frame[i];
+    if (frame[2] != 0 || frame[3] != 28 || sum != (frame[30] << 8 | frame[31])) continue;
+    
+    pm25 = frame[12] << 8 | frame[13];
+    pm10 = frame[14] << 8 | frame[15];
+    lastParticles = millis();
+  }
+  
+  if (millis() - lastParticles > READING_MAX_AGE) pm25 = pm10 = -1;
+}
+
+void readGas() {
+  if (gasSensorFound && ccs.available() && !ccs.readData()) {
+    co2 = ccs.geteCO2();
+    tvoc = ccs.getTVOC();
+    lastGas = millis();
+  }
+  if (millis() - lastGas > READING_MAX_AGE) co2 = tvoc = -1;
+}
+
+// For the web page: the number, or null if there is no reading
+String numberOrNull(int value) {
+  return value < 0 ? String("null") : String(value);
+}
 
 int calculateAQI(int pm25) {
-  // EPA AQI formula for PM2.5
+  // EPA AQI formula for PM2.5. The official AQI uses a 24-hour average, this uses the current reading
   if (pm25 <= 12) return map(pm25, 0, 12, 0, 50);
   else if (pm25 <= 35) return map(pm25, 12, 35, 51, 100);
   else if (pm25 <= 55) return map(pm25, 35, 55, 101, 150);
@@ -58,25 +108,27 @@ body{font-family:system-ui;background:#0a0a0a;color:#fff;padding:20px;text-align
 <div class="header"><h1>🌬️ Air Quality Monitor</h1></div>
 <div class="aqi good" id="aqi">--</div>
 <h2 id="category">Checking...</h2>
+<div class="label">From the current PM2.5 reading, not the official 24-hour value</div>
 <div class="grid">
   <div class="card"><div class="value" id="pm25">--</div><div class="label">PM2.5 µg/m³</div></div>
   <div class="card"><div class="value" id="pm10">--</div><div class="label">PM10 µg/m³</div></div>
-  <div class="card"><div class="value" id="co2">--</div><div class="label">CO₂ ppm</div></div>
+  <div class="card"><div class="value" id="co2">--</div><div class="label">eCO₂ ppm (estimated)</div></div>
   <div class="card"><div class="value" id="tvoc">--</div><div class="label">TVOC ppb</div></div>
 </div>
 <script>
 function update(){
   fetch('/data').then(r=>r.json()).then(d=>{
-    document.getElementById('aqi').textContent=d.aqi;
+    document.getElementById('aqi').textContent=d.aqi??'--';
     document.getElementById('category').textContent=d.category;
-    document.getElementById('pm25').textContent=d.pm25;
-    document.getElementById('pm10').textContent=d.pm10;
-    document.getElementById('co2').textContent=d.co2;
-    document.getElementById('tvoc').textContent=d.tvoc;
+    document.getElementById('pm25').textContent=d.pm25??'--';
+    document.getElementById('pm10').textContent=d.pm10??'--';
+    document.getElementById('co2').textContent=d.co2??'--';
+    document.getElementById('tvoc').textContent=d.tvoc??'--';
     
     let aqiEl=document.getElementById('aqi');
     aqiEl.className='aqi ';
-    if(d.aqi<=50) aqiEl.className+='good';
+    if(d.aqi===null) aqiEl.className+='label';
+    else if(d.aqi<=50) aqiEl.className+='good';
     else if(d.aqi<=100) aqiEl.className+='moderate';
     else if(d.aqi<=150) aqiEl.className+='unhealthy';
     else aqiEl.className+='bad';
@@ -93,12 +145,10 @@ void setup() {
   
   Wire.begin();
   
-  if (!ccs.begin()) {
-    Serial.println("⚠️ CCS811 not found");
-  } else {
-    Serial.println("✅ CCS811 ready");
-    while(!ccs.available());
-  }
+  Serial2.begin(9600, SERIAL_8N1, PMS_RX, PMS_TX);
+  
+  gasSensorFound = ccs.begin();
+  Serial.println(gasSensorFound ? "✅ CCS811 ready" : "⚠️ CCS811 not found, no gas values");
   
   WiFi.begin(ssid, password);
   while (WiFi.status() != WL_CONNECTED) delay(500);
@@ -107,26 +157,16 @@ void setup() {
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *r){ r->send(200, "text/html", html); });
   
   server.on("/data", HTTP_GET, [](AsyncWebServerRequest *r){
-    if(ccs.available()){
-      if(!ccs.readData()){
-        co2 = ccs.geteCO2();
-        tvoc = ccs.getTVOC();
-      }
-    }
+    int particles = pm25;
+    int aqi = particles < 0 ? -1 : calculateAQI(particles);
+    String airQuality = aqi < 0 ? String("No particle sensor reading") : getAQICategory(aqi);
     
-    // Simulate PM sensor (replace with actual PMS5003 reading)
-    pm25 = random(0, 50);
-    pm10 = random(10, 100);
-    
-    int aqi = calculateAQI(pm25);
-    airQuality = getAQICategory(aqi);
-    
-    String json = "{\"aqi\":" + String(aqi) + 
+    String json = "{\"aqi\":" + numberOrNull(aqi) + 
                   ",\"category\":\"" + airQuality + 
-                  "\",\"pm25\":" + String(pm25) +
-                  ",\"pm10\":" + String(pm10) +
-                  ",\"co2\":" + String(co2) +
-                  ",\"tvoc\":" + String(tvoc) + "}";
+                  "\",\"pm25\":" + numberOrNull(particles) +
+                  ",\"pm10\":" + numberOrNull(pm10) +
+                  ",\"co2\":" + numberOrNull(co2) +
+                  ",\"tvoc\":" + numberOrNull(tvoc) + "}";
     r->send(200, "application/json", json);
   });
   
@@ -135,15 +175,22 @@ void setup() {
 }
 
 void loop() {
-  delay(1000);
+  readParticles();
+  readGas();
+  delay(100);
 }
 
 /*
  * SENSORS:
  * - PMS5003: PM2.5, PM10 particles
- * - MH-Z19B: CO2 (400-5000 ppm)
- * - CCS811: CO2 equivalent, TVOC
- * - BME680: Temperature, humidity, gas
+ * - CCS811: TVOC, and a CO2 value estimated from it (not measured CO2)
+ * 
+ * WIRING:
+ * PMS5003 VCC → 5V, GND → GND, TX → GPIO16, RX → GPIO17
+ * CCS811  VCC → 3.3V, GND → GND, SDA → GPIO21, SCL → GPIO22, WAKE → GND
+ * On boards with PSRAM (ESP32-CAM too) GPIO16 and GPIO17 are taken: change PMS_RX and PMS_TX.
+ * 
+ * The CCS811 needs about 20 minutes to warm up. Before that it reports 400 ppm and 0 ppb.
  * 
  * AQI LEVELS:
  * 0-50: Good (Green)
@@ -156,8 +203,6 @@ void loop() {
  * APPLICATIONS:
  * - Home air quality
  * - Office monitoring
- * - Schools/hospitals
- * - Industrial safety
  * - Smart HVAC control
  * - Wildfire smoke detection
  */
