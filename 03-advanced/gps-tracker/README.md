@@ -8,7 +8,8 @@ a simulator, and the other environments in `platformio.ini` were not built.
 
 ## What it does
 
-- Logs a point every 5 seconds while moving faster than 1 km/h
+- Logs a point every 5 seconds while moving faster than 1 km/h, also without Wi-Fi
+- Says so when the GPS signal is lost, and shows the last known position
 - Distance, top speed and altitude
 - GPX download at `/api/gpx`, reset at `/api/clear`
 

@@ -33,6 +33,7 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 // Speed/distance settings
 #define SPEED_THRESHOLD 1.0     // km/h to detect movement
 #define LOG_INTERVAL 5000       // ms between location logs
+#define GPS_TIMEOUT 5000        // ms without a new position until the signal counts as lost
 
 // ============ GLOBALS ============
 AsyncWebServer server(80);
@@ -89,9 +90,7 @@ void updateGPS() {
     currentLocation.satellites = gps.satellites.value();
     currentLocation.timestamp = millis();
     
-    gpsFixed = gps.location.isValid();
-    
-    if (gpsFixed) {
+    if (gps.location.isValid()) {
       // Update statistics
       if (currentLocation.speed > maxSpeed) {
         maxSpeed = currentLocation.speed;
@@ -112,6 +111,9 @@ void updateGPS() {
       }
     }
   }
+  
+  // The library keeps the last position after the signal is lost, so look at its age too
+  gpsFixed = gps.location.isValid() && gps.location.age() < GPS_TIMEOUT;
 }
 
 void logPosition() {
@@ -275,7 +277,8 @@ const char index_html[] PROGMEM = R"rawliteral(
             }
           } else {
             document.getElementById('status').className = 'status searching';
-            document.getElementById('status').textContent = '🔍 Searching... (' + d.satellites + ' sats)';
+            document.getElementById('status').textContent = d.lat || d.lng ?
+              '⚠️ No GPS signal, showing the last known position' : '🔍 Searching... (' + d.satellites + ' sats)';
           }
         });
     }
@@ -316,14 +319,8 @@ void setup() {
   gpsSerial.begin(GPS_BAUD, SERIAL_8N1, GPS_RX, GPS_TX);
   Serial.printf("✅ GPS initialized (RX:%d, TX:%d)\n", GPS_RX, GPS_TX);
   
-  // Connect WiFi
-  Serial.print("\nConnecting to WiFi");
+  // Wi-Fi is only for the web page. It connects in the background, so the tracker also works on the road
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
-  }
-  Serial.println("\n✅ Connected: " + WiFi.localIP().toString());
   
   tripStartTime = millis();
   
@@ -385,13 +382,18 @@ void setup() {
   
   server.begin();
   
-  Serial.println("\n📱 Dashboard: http://" + WiFi.localIP().toString());
   Serial.println("\n📡 Waiting for GPS fix...\n");
 }
 
 // ============ LOOP ============
 void loop() {
   updateGPS();
+  
+  // Say where the web page is each time Wi-Fi connects
+  static bool wasConnected = false;
+  bool connected = WiFi.status() == WL_CONNECTED;
+  if (connected && !wasConnected) Serial.println("📱 Dashboard: http://" + WiFi.localIP().toString());
+  wasConnected = connected;
   
   // Status update every 5 seconds
   static unsigned long lastPrint = 0;

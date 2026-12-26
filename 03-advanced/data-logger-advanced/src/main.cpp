@@ -166,9 +166,7 @@ void setup() {
   
   createLogFile();
   
-  WiFi.begin(ssid, password);
-  while (WiFi.status() != WL_CONNECTED) delay(500);
-  Serial.println("✅ WiFi: " + WiFi.localIP().toString());
+  WiFi.begin(ssid, password);  // Only for the web page. It connects in the background, logging does not wait for it
   
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *r){ 
     r->send(200, "text/html", html); 
@@ -211,11 +209,16 @@ void setup() {
   });
   
   server.begin();
-  Serial.println("📱 Dashboard: http://" + WiFi.localIP().toString());
   Serial.println("✅ Logging started\n");
 }
 
 void loop() {
+  // Say where the web page is each time Wi-Fi connects
+  static bool wasConnected = false;
+  bool connected = WiFi.status() == WL_CONNECTED;
+  if (connected && !wasConnected) Serial.println("📱 Dashboard: http://" + WiFi.localIP().toString());
+  wasConnected = connected;
+  
   // Create new file at midnight
   static int lastDay = 0;
   DateTime now = rtc.now();
