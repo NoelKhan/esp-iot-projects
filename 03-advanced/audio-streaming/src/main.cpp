@@ -9,6 +9,8 @@
 #include <ESPAsyncWebServer.h>
 #include <Audio.h>
 #include <SD.h>
+#include <atomic>
+#include <mutex>
 
 const char* ssid = "YOUR_WIFI_SSID";
 const char* password = "YOUR_WIFI_PASSWORD";
@@ -23,6 +25,18 @@ const char* password = "YOUR_WIFI_PASSWORD";
 
 Audio audio;
 AsyncWebServer server(80);
+
+// The audio library may only be used from loop(). The web pages leave their wishes here
+std::mutex wishMutex;      // For the next two
+bool songChanged = false;
+String nextSong = "";      // Empty: stop
+std::atomic<int> wantedVolume(15);  // 0-21
+
+void wishSong(const String& song) {
+  std::lock_guard<std::mutex> lock(wishMutex);
+  nextSong = song;
+  songChanged = true;
+}
 
 const char html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -65,35 +79,32 @@ void setup() {
   
   // I2S audio setup
   audio.setPinout(I2S_BCLK, I2S_LRC, I2S_DOUT);
-  audio.setVolume(15);  // 0-21
+  audio.setVolume(wantedVolume);
   
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *r){ r->send(200, "text/html", html); });
   
   server.on("/play", HTTP_GET, [](AsyncWebServerRequest *r){
-    if (r->hasParam("url")) {
-      String url = r->getParam("url")->value();
-      Serial.println("▶️ Playing: " + url);
-      if (url.startsWith("http")) {
-        audio.connecttohost(url.c_str());
-      } else {
-        audio.connecttoFS(SD, url.c_str());
-      }
+    String url = r->hasParam("url") ? r->getParam("url")->value() : String("");
+    if (url.length() == 0) {
+      r->send(400, "text/plain", "No URL");
+      return;
     }
+    wishSong(url);
     r->send(200, "text/plain", "OK");
   });
   
   server.on("/stop", HTTP_GET, [](AsyncWebServerRequest *r){
-    audio.stopSong();
+    wishSong("");
     r->send(200, "text/plain", "Stopped");
   });
   
   server.on("/volume", HTTP_GET, [](AsyncWebServerRequest *r){
     if (r->hasParam("dir")) {
-      int vol = audio.getVolume();
+      int vol = wantedVolume;
       if (r->getParam("dir")->value() == "up") vol++;
       else vol--;
       vol = constrain(vol, 0, 21);
-      audio.setVolume(vol);
+      wantedVolume = vol;
       Serial.println("🔊 Volume: " + String(vol));
     }
     r->send(200, "text/plain", "OK");
@@ -104,6 +115,27 @@ void setup() {
 }
 
 void loop() {
+  String song;
+  bool changed;
+  {
+    std::lock_guard<std::mutex> lock(wishMutex);
+    changed = songChanged;
+    songChanged = false;
+    song = nextSong;
+  }
+  if (changed) {
+    if (song.length() == 0) {
+      audio.stopSong();
+    } else {
+      Serial.println("▶️ Playing: " + song);
+      if (song.startsWith("http")) audio.connecttohost(song.c_str());
+      else audio.connecttoFS(SD, song.c_str());
+    }
+  }
+  
+  int volume = wantedVolume;
+  if (volume != audio.getVolume()) audio.setVolume(volume);
+  
   audio.loop();
 }
 

@@ -10,6 +10,7 @@
 #include <SPI.h>
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
+#include <atomic>
 
 const char* ssid = "YOUR_WIFI_SSID";
 const char* password = "YOUR_WIFI_PASSWORD";
@@ -26,9 +27,16 @@ const char* password = "YOUR_WIFI_PASSWORD";
 
 AsyncWebServer server(80);
 
-bool isRecording = false;
-String lastFilename = "";
+// The web page asks, loop() records. Ten seconds of work inside a web handler would restart the board
+std::atomic<bool> recordRequested(false);
+std::atomic<bool> isRecording(false);
+std::atomic<bool> lastRecordingOk(true);
 int recordingCount = 0;
+
+// Only recordings may be played or deleted, not other files on the card
+bool isRecordingName(const String& name) {
+  return name.startsWith("/rec_") && name.endsWith(".wav") && name.indexOf('/', 1) < 0;
+}
 
 void initI2S() {
   i2s_config_t i2s_config = {
@@ -56,7 +64,7 @@ void initI2S() {
   i2s_set_pin(I2S_NUM_0, &pin_config);
 }
 
-void writeWAVHeader(File file, uint32_t sampleRate, uint32_t dataSize) {
+void writeWAVHeader(File& file, uint32_t sampleRate, uint32_t dataSize) {
   uint32_t byteRate = sampleRate * 2;  // 16-bit mono
   uint16_t blockAlign = 2;
   
@@ -82,38 +90,52 @@ void writeWAVHeader(File file, uint32_t sampleRate, uint32_t dataSize) {
   file.write((uint8_t*)&dataSize, 4);
 }
 
-void recordAudio() {
-  isRecording = true;
-  recordingCount++;
-  lastFilename = "/rec_" + String(recordingCount) + ".wav";
+bool recordAudio() {
+  // Do not overwrite recordings from before a restart
+  String filename;
+  do {
+    recordingCount++;
+    filename = "/rec_" + String(recordingCount) + ".wav";
+  } while (SD.exists(filename));
   
-  Serial.println("🎙️ Recording to: " + lastFilename);
+  Serial.println("🎙️ Recording to: " + filename);
   
-  File file = SD.open(lastFilename, FILE_WRITE);
+  File file = SD.open(filename, FILE_WRITE);
   if (!file) {
     Serial.println("❌ Failed to create file");
-    isRecording = false;
-    return;
+    return false;
   }
   
-  // Reserve space for header
-  for (int i = 0; i < 44; i++) file.write(0);
+  writeWAVHeader(file, SAMPLE_RATE, 0);  // Reserves the space, the real size follows at the end
   
+  bool ok = true;
   uint32_t totalBytes = 0;
   uint32_t startTime = millis();
   
   while (millis() - startTime < RECORD_TIME * 1000) {
-    int32_t samples[512];
-    size_t bytes_read;
+    static int32_t samples[512];
+    static int16_t pcm[512];
+    size_t bytes_read = 0;
     
-    i2s_read(I2S_NUM_0, &samples, sizeof(samples), &bytes_read, portMAX_DELAY);
+    i2s_read(I2S_NUM_0, samples, sizeof(samples), &bytes_read, pdMS_TO_TICKS(1000));
+    size_t count = bytes_read / 4;
+    if (count == 0) {
+      Serial.println("❌ No data from the microphone");
+      ok = false;
+      break;
+    }
     
     // Convert 32-bit to 16-bit
-    for (int i = 0; i < bytes_read / 4; i++) {
-      int16_t sample = samples[i] >> 14;  // Scale down
-      file.write((uint8_t*)&sample, 2);
-      totalBytes += 2;
+    for (size_t i = 0; i < count; i++) {
+      int32_t sample = samples[i] >> 14;  // Scale down
+      pcm[i] = constrain(sample, -32768, 32767);
     }
+    if (file.write((uint8_t*)pcm, count * 2) != count * 2) {
+      Serial.println("❌ SD card write failed, is it full?");
+      ok = false;
+      break;
+    }
+    totalBytes += count * 2;
   }
   
   // Write WAV header
@@ -121,8 +143,8 @@ void recordAudio() {
   writeWAVHeader(file, SAMPLE_RATE, totalBytes);
   file.close();
   
-  isRecording = false;
-  Serial.println("✅ Recording complete: " + String(totalBytes) + " bytes");
+  Serial.println("🎙️ Recording finished: " + String(totalBytes) + " bytes");
+  return ok;
 }
 
 const char html[] PROGMEM = R"rawliteral(
@@ -149,12 +171,22 @@ function record(){
   recording=true;
   document.getElementById('recBtn').className='record-btn recording';
   document.getElementById('status').textContent='🔴 Recording...';
-  fetch('/record').then(()=>{
-    recording=false;
-    document.getElementById('recBtn').className='record-btn';
-    document.getElementById('status').textContent='✅ Recording saved!';
-    loadRecordings();
-  });
+  fetch('/record').then(r=>{
+    if(!r.ok) throw new Error();
+    setTimeout(checkStatus,1000);
+  }).catch(()=>finished('❌ Could not start the recording'));
+}
+function checkStatus(){
+  fetch('/status').then(r=>r.json()).then(d=>{
+    if(d.recording) setTimeout(checkStatus,1000);
+    else finished(d.ok?'✅ Recording saved!':'❌ Recording failed, see the serial monitor');
+  }).catch(()=>setTimeout(checkStatus,2000));
+}
+function finished(text){
+  recording=false;
+  document.getElementById('recBtn').className='record-btn';
+  document.getElementById('status').textContent=text;
+  loadRecordings();
 }
 function loadRecordings(){
   fetch('/list').then(r=>r.json()).then(files=>{
@@ -196,8 +228,18 @@ void setup() {
   });
   
   server.on("/record", HTTP_GET, [](AsyncWebServerRequest *r){
-    r->send(200, "text/plain", "Recording...");
-    recordAudio();
+    if (recordRequested || isRecording) {
+      r->send(409, "text/plain", "Already recording");
+      return;
+    }
+    recordRequested = true;
+    r->send(202, "text/plain", "Recording...");
+  });
+  
+  server.on("/status", HTTP_GET, [](AsyncWebServerRequest *r){
+    bool busy = recordRequested || isRecording;
+    r->send(200, "application/json", String("{\"recording\":") + (busy ? "true" : "false") +
+                                     ",\"ok\":" + (lastRecordingOk ? "true" : "false") + "}");
   });
   
   server.on("/list", HTTP_GET, [](AsyncWebServerRequest *r){
@@ -206,8 +248,8 @@ void setup() {
     File file = root.openNextFile();
     bool first = true;
     while (file) {
-      String name = file.name();
-      if (name.endsWith(".wav")) {
+      String name = "/" + String(file.name());
+      if (isRecordingName(name)) {
         if (!first) json += ",";
         json += "\"" + name + "\"";
         first = false;
@@ -219,17 +261,16 @@ void setup() {
   });
   
   server.on("/play", HTTP_GET, [](AsyncWebServerRequest *r){
-    if (r->hasParam("file")) {
-      String file = r->getParam("file")->value();
-      r->send(SD, file, "audio/wav");
-    }
+    String file = r->hasParam("file") ? r->getParam("file")->value() : String("");
+    if (isRecordingName(file) && SD.exists(file)) r->send(SD, file, "audio/wav");
+    else r->send(404, "text/plain", "No such recording");
   });
   
   server.on("/delete", HTTP_GET, [](AsyncWebServerRequest *r){
-    if (r->hasParam("file")) {
-      SD.remove(r->getParam("file")->value());
-    }
-    r->send(200, "text/plain", "Deleted");
+    String file = r->hasParam("file") ? r->getParam("file")->value() : String("");
+    if (recordRequested || isRecording) r->send(409, "text/plain", "Recording, try again later");
+    else if (isRecordingName(file) && SD.remove(file)) r->send(200, "text/plain", "Deleted");
+    else r->send(404, "text/plain", "No such recording");
   });
   
   server.begin();
@@ -238,7 +279,13 @@ void setup() {
 }
 
 void loop() {
-  delay(100);
+  if (recordRequested) {
+    isRecording = true;
+    recordRequested = false;
+    lastRecordingOk = recordAudio();
+    isRecording = false;
+  }
+  delay(10);
 }
 
 /*
