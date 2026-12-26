@@ -22,7 +22,7 @@ const char* password = "YOUR_WIFI_PASSWORD";
 Servo servo;
 AsyncWebServer server(80);
 
-int distances[180];  // Distance at each angle
+int distances[181];  // Distance at each angle from 0 to 180. 0: no echo
 int currentAngle = 0;
 bool sweepDirection = true;  // true = 0->180, false = 180->0
 
@@ -75,7 +75,7 @@ function drawRadar(angle,dist){
   ctx.moveTo(centerX,centerY);
   ctx.lineTo(centerX+Math.cos(scanRad)*radius,centerY-Math.sin(scanRad)*radius);
   ctx.stroke();
-  if(dist<100){
+  if(dist>0&&dist<100){
     let objDist=dist*3;
     ctx.fillStyle='#f00';
     ctx.beginPath();
@@ -134,7 +134,7 @@ void loop() {
   distances[currentAngle] = readDistance();
   
   // Print if object detected
-  if (distances[currentAngle] < 100) {
+  if (distances[currentAngle] > 0 && distances[currentAngle] < 100) {
     Serial.printf("🎯 Object at %d° - %d cm\n", currentAngle, distances[currentAngle]);
   }
   

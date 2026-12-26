@@ -51,8 +51,12 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
     Serial.printf("💬 User #%u: %s\n", client->id(), message.c_str());
     
     // Broadcast to all clients
-    String broadcast = "{\"type\":\"message\",\"user\":" + String(client->id()) + 
-                      ",\"msg\":\"" + message + "\"}";
+    JsonDocument doc;  // Escapes quotation marks and the like
+    doc["type"] = "message";
+    doc["user"] = client->id();
+    doc["msg"] = message;
+    String broadcast;
+    serializeJson(doc, broadcast);
     ws.textAll(broadcast);
   }
 }
@@ -78,7 +82,7 @@ button:active{transform:scale(0.95)}
 </div>
 <div id="messages"></div>
 <div class="input-group">
-  <input type="text" id="input" placeholder="Type a message..." onkeypress="if(event.key=='Enter')send()">
+  <input type="text" id="input" maxlength="300" placeholder="Type a message..." onkeypress="if(event.key=='Enter')send()">
   <button onclick="send()">Send</button>
 </div>
 <script>
@@ -89,17 +93,21 @@ ws.onclose=()=>console.log('❌ Disconnected');
 ws.onmessage=e=>{
   const data=JSON.parse(e.data);
   if(data.type=='message'){
-    addMsg('<span class="user">User '+data.user+':</span> '+data.msg);
+    addMsg('user','User '+data.user+':',' '+data.msg);
   }else if(data.type=='system'){
-    addMsg('<span class="system">'+data.msg+'</span>');
+    addMsg('system',data.msg,'');
   }else if(data.type=='userCount'){
     document.getElementById('userCount').textContent=data.count;
   }
 };
-function addMsg(msg){
+// Adds plain text, never HTML: otherwise a message could run code in everybody's browser
+function addMsg(labelClass,label,text){
   const div=document.createElement('div');
   div.className='message';
-  div.innerHTML=msg;
+  const span=document.createElement('span');
+  span.className=labelClass;
+  span.textContent=label;
+  div.append(span,text);
   messages.appendChild(div);
   messages.scrollTop=messages.scrollHeight;
 }

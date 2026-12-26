@@ -43,7 +43,6 @@ struct IRCommand {
 };
 
 IRCommand learnedCommands[MAX_COMMANDS];
-int commandCount = 0;
 
 String lastProtocol = "";
 uint32_t lastAddress = 0;
@@ -67,6 +66,14 @@ const char* getProtocolName(uint8_t protocol) {
   }
 }
 
+// First free place in the list, or -1 if it is full
+int freeSlot() {
+  for (int i = 0; i < MAX_COMMANDS; i++) {
+    if (!learnedCommands[i].active) return i;
+  }
+  return -1;
+}
+
 void processIRData() {
   if (IrReceiver.decode()) {
     
@@ -87,14 +94,14 @@ void processIRData() {
     
     // Learning mode
     if (learningMode && learningName.length() > 0) {
-      if (commandCount < MAX_COMMANDS) {
-        IRCommand& cmd = learnedCommands[commandCount];
+      int slot = freeSlot();
+      if (slot >= 0) {
+        IRCommand& cmd = learnedCommands[slot];
         strncpy(cmd.name, learningName.c_str(), 31);
         cmd.protocol = IrReceiver.decodedIRData.protocol;
         cmd.address = lastAddress;
         cmd.command = lastCommand;
         cmd.active = true;
-        commandCount++;
         
         Serial.printf("✅ Learned: %s\n", learningName.c_str());
         learningMode = false;
@@ -103,7 +110,7 @@ void processIRData() {
     }
     
     // Check if matches learned command
-    for (int i = 0; i < commandCount; i++) {
+    for (int i = 0; i < MAX_COMMANDS; i++) {
       IRCommand& cmd = learnedCommands[i];
       if (cmd.active && 
           cmd.protocol == IrReceiver.decodedIRData.protocol &&
@@ -127,12 +134,11 @@ void clearCommands() {
   for (int i = 0; i < MAX_COMMANDS; i++) {
     learnedCommands[i].active = false;
   }
-  commandCount = 0;
   Serial.println("🗑️ All commands cleared");
 }
 
 void deleteCommand(int index) {
-  if (index >= 0 && index < commandCount) {
+  if (index >= 0 && index < MAX_COMMANDS && learnedCommands[index].active) {
     learnedCommands[index].active = false;
     Serial.printf("🗑️ Deleted: %s\n", learnedCommands[index].name);
   }
@@ -212,7 +218,8 @@ const char index_html[] PROGMEM = R"rawliteral(
       }
       
       fetch('/api/learn?name=' + encodeURIComponent(name))
-        .then(() => {
+        .then(r => {
+          if (!r.ok) return r.text().then(alert);
           learning = true;
           document.getElementById('status').className = 'status learning';
           document.getElementById('status').textContent = 'Learning: ' + name + ' - Press button on remote';
@@ -242,10 +249,11 @@ const char index_html[] PROGMEM = R"rawliteral(
             document.getElementById('status').className = 'status learning';
             document.getElementById('status').textContent = 'Learning mode active...';
           } else {
+            // Clear the name only when learning has just finished, not while somebody types
+            if (learning) document.getElementById('learnName').value = '';
             learning = false;
             document.getElementById('status').className = 'status idle';
             document.getElementById('status').textContent = 'Ready - Point remote at sensor';
-            document.getElementById('learnName').value = '';
           }
           
           document.getElementById('count').textContent = d.commands.length;
@@ -254,13 +262,13 @@ const char index_html[] PROGMEM = R"rawliteral(
           if (d.commands.length === 0) {
             list.innerHTML = '<div style="text-align:center;color:#666;padding:20px">No commands learned yet</div>';
           } else {
-            list.innerHTML = d.commands.map((cmd, i) => `
+            list.innerHTML = d.commands.map(cmd => `
               <div class="command-item">
                 <div>
                   <div class="command-name">${cmd.name}</div>
                   <div class="command-code">${cmd.protocol} - 0x${cmd.address.toString(16).toUpperCase()} / 0x${cmd.command.toString(16).toUpperCase()}</div>
                 </div>
-                <button class="btn-delete" onclick="deleteCmd(${i})">Delete</button>
+                <button class="btn-delete" onclick="deleteCmd(${cmd.index})">Delete</button>
               </div>
             `).join('');
           }
@@ -311,9 +319,10 @@ void setup() {
     doc["learning"] = learningMode;
     
     JsonArray cmds = doc["commands"].to<JsonArray>();
-    for (int i = 0; i < commandCount; i++) {
+    for (int i = 0; i < MAX_COMMANDS; i++) {
       if (learnedCommands[i].active) {
         JsonObject cmd = cmds.add<JsonObject>();
+        cmd["index"] = i;  // For /api/delete
         cmd["name"] = learnedCommands[i].name;
         cmd["protocol"] = getProtocolName(learnedCommands[i].protocol);
         cmd["address"] = learnedCommands[i].address;
@@ -327,6 +336,10 @@ void setup() {
   });
   
   server.on("/api/learn", HTTP_GET, [](AsyncWebServerRequest *request){
+    if (freeSlot() < 0) {
+      request->send(409, "text/plain", "The list is full, delete a command first");
+      return;
+    }
     if (request->hasParam("name")) {
       learningName = request->getParam("name")->value();
       learningMode = true;
