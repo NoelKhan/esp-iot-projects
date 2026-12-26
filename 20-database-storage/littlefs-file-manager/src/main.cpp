@@ -83,5 +83,19 @@ void setup() {
 }
 
 void loop() {
-  if (Serial.available()) handleCommand(Serial.readStringUntil('\n'));
+  // Collect a command and run it only after Enter, however slowly it is typed
+  static String line;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\r' || c == '\n') {
+      if (line.length() > 0) {
+        Serial.println();
+        handleCommand(line);
+      }
+      line = "";
+    } else if (line.length() < 1000) {
+      line += c;
+      Serial.print(c);  // Show what is typed: most serial monitors do not
+    }
+  }
 }

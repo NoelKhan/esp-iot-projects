@@ -262,7 +262,10 @@ void loop() {
   if (connected && !wasConnected) Serial.println("📱 Dashboard: http://" + WiFi.localIP().toString());
   wasConnected = connected;
   
-  if (clearRequested.exchange(false)) startNewFile();
+  if (clearRequested) {
+    clearRequested = false;
+    startNewFile();
+  }
   
   static unsigned long lastRead = 0;
   if (millis() - lastRead >= 2000) {
@@ -270,7 +273,10 @@ void loop() {
     readSensor();
   }
   
-  if (logRequested.exchange(false)) logData();
+  if (logRequested) {
+    logRequested = false;
+    logData();
+  }
   if (millis() - lastLog >= logInterval) {
     lastLog = millis();
     logData();

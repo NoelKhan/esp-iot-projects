@@ -411,7 +411,8 @@ void setup() {
 
 // ============ LOOP ============
 void loop() {
-  if (clearRequested.exchange(false)) {
+  if (clearRequested) {
+    clearRequested = false;
     trackIndex = 0;
     trackCount = 0;
     totalDistance = 0;

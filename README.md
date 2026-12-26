@@ -254,11 +254,11 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 
 ### Retro gaming (`10-retro-gaming/`)
 
-| Project                                       | What it does                    |
-| --------------------------------------------- | ------------------------------- |
-| [ble-gamepad](10-retro-gaming/ble-gamepad/)   | BLE gamepad with one button     |
-| [nes-emulator](10-retro-gaming/nes-emulator/) | NES Emulator (Nofrendo wrapper) |
-| [tetris-clone](10-retro-gaming/tetris-clone/) | OLED Tetris Logic               |
+| Project                                       | What it does                |
+| --------------------------------------------- | --------------------------- |
+| [ble-gamepad](10-retro-gaming/ble-gamepad/)   | BLE gamepad with one button |
+| [nes-emulator](10-retro-gaming/nes-emulator/) | Outline only: no emulator   |
+| [tetris-clone](10-retro-gaming/tetris-clone/) | OLED Tetris Logic           |
 
 ### Wearables (`11-wearables/`)
 

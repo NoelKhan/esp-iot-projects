@@ -59,7 +59,7 @@ Scripts have to send a `POST` to `/log` or `/clear` with the login and the heade
   internet it writes the seconds since the start instead, for example `start+123s`.
 - **Start New File** on the page (`/clear`) deletes nothing: the old log stays on the card as `/datalog_1.csv`,
   `/datalog_2.csv` and so on. Take old files off the card yourself.
-- A missing sensor shows `--` on the page and `nan` in the file.
+- A missing sensor shows `--` on the page. Nothing is written to the file until it works again.
 
 ## 📚 Dependencies
 

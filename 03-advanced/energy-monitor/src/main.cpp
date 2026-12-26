@@ -343,7 +343,10 @@ void loop() {
                   energy.powerFactor, energy.energy);
   }
   
-  if (resetRequested.exchange(false)) resetTotals();
+  if (resetRequested) {
+    resetRequested = false;
+    resetTotals();
+  }
   checkDate();
   
   // Save every 10 minutes: a power cut costs little, and the flash memory lasts

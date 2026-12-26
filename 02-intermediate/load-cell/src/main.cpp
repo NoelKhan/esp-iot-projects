@@ -365,10 +365,19 @@ void setup() {
 
 // ============ LOOP ============
 void loop() {
-  if (tareRequested.exchange(false)) tare();
-  float knownWeight = calibrateRequested.exchange(0);
-  if (knownWeight > 0) calibrate(knownWeight);
-  if (resetPeakRequested.exchange(false)) resetPeak();
+  if (tareRequested) {
+    tareRequested = false;
+    tare();
+  }
+  float knownWeight = calibrateRequested;
+  if (knownWeight > 0) {
+    calibrateRequested = 0;
+    calibrate(knownWeight);
+  }
+  if (resetPeakRequested) {
+    resetPeakRequested = false;
+    resetPeak();
+  }
   
   static unsigned long lastRead = 0;
   

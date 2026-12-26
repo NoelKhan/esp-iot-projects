@@ -5,9 +5,15 @@
 // Designed to communicate with a Python script on the RPi
 
 #define LED_PIN 2
+#ifdef ESP8266
+  #define LED_ON LOW  // The LED on a NodeMCU is on when its pin is low
+#else
+  #define LED_ON HIGH
+#endif
 
 void setup() {
   pinMode(LED_PIN, OUTPUT);
+  digitalWrite(LED_PIN, !LED_ON);
   // Higher baud rate for data transfer
   Serial.begin(921600);
 }
@@ -23,8 +29,8 @@ void loop() {
     if (!error) {
       const char* cmd = doc["command"];
       bool known = true;
-      if (cmd && strcmp(cmd, "led_on") == 0) digitalWrite(LED_PIN, HIGH);
-      else if (cmd && strcmp(cmd, "led_off") == 0) digitalWrite(LED_PIN, LOW);
+      if (cmd && strcmp(cmd, "led_on") == 0) digitalWrite(LED_PIN, LED_ON);
+      else if (cmd && strcmp(cmd, "led_off") == 0) digitalWrite(LED_PIN, !LED_ON);
       else known = false;  // Unknown, or no text under "command"
       
       // Response

@@ -376,7 +376,10 @@ void setup() {
 void loop() {
   static unsigned long lastPrint = 0;
   
-  if (syncRequested.exchange(false)) syncNTP();
+  if (syncRequested) {
+    syncRequested = false;
+    syncNTP();
+  }
   
   // Auto-sync with NTP
   if (WiFi.status() == WL_CONNECTED && 

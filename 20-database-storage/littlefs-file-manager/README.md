@@ -2,7 +2,8 @@
 
 ESP32/ESP8266 Littlefs File Manager project with PlatformIO
 
-Type these commands in the serial monitor and press Enter. If nothing happens, set the monitor to send a line ending:
+Type these commands in the serial monitor and press Enter. A command only runs after Enter, so in
+the Arduino IDE choose "New Line" as the line ending:
 
 | Command            | What it does                                    |
 | ------------------ | ----------------------------------------------- |
