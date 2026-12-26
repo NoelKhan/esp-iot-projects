@@ -24,7 +24,7 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
 // Sensor Configuration
 #define CT_PIN 34           // ADC pin for CT clamp
-#define VOLTAGE_PIN 35      // ADC pin for voltage sensor (optional)
+#define VOLTAGE_PIN 35      // ADC pin for voltage sensor. Without one, remove this line
 
 // Calibration values
 #define CT_CALIBRATION 111.1  // CT turns / burden resistor
@@ -54,13 +54,13 @@ unsigned long lastDay = 0;
 
 // ============ ENERGY CALCULATIONS ============
 void readEnergy() {
-  // Read current (RMS)
-  energy.current = emon1.calcIrms(1480);  // 1480 samples
-  
-  // Use measured or fixed voltage
   #ifdef VOLTAGE_PIN
+    // Measures voltage, current and real power together, over 20 half waves (at most 2 seconds)
+    emon1.calcVI(20, 2000);
     energy.voltage = emon1.Vrms;
+    energy.current = emon1.Irms;
   #else
+    energy.current = emon1.calcIrms(1480);  // 1480 samples
     energy.voltage = MAINS_VOLTAGE;
   #endif
   
@@ -70,7 +70,7 @@ void readEnergy() {
   // If measuring real power with voltage sensor
   #ifdef VOLTAGE_PIN
     energy.realPower = emon1.realPower;
-    energy.powerFactor = energy.realPower / energy.power;
+    energy.powerFactor = energy.power > 0 ? energy.realPower / energy.power : 0;
   #else
     energy.powerFactor = 0.9;  // Assumed
     energy.realPower = energy.power * energy.powerFactor;
@@ -194,6 +194,11 @@ void setup() {
   
   Serial.println("\n⚡ Energy Monitor");
   Serial.println("=================\n");
+  
+  // EmonLib expects 10-bit readings on the ESP32
+  #ifdef ESP32
+    analogReadResolution(10);
+  #endif
   
   // Initialize energy monitor
   emon1.current(CT_PIN, CT_CALIBRATION);

@@ -2,6 +2,8 @@
 
 Battery Monitor for Portable IoT Devices
 
+Connect the TP4056's `CHRG` pin to GPIO 32. It is LOW while charging.
+
 ## 📋 Overview
 
 **Category**: 03 Advanced
@@ -58,14 +60,15 @@ Libraries (auto-installed by PlatformIO):
 
 ## 🔌 Pin Configuration
 
-| Pin Name | GPIO |
-|----------|------|
-| BATTERY_PIN | GPIO 34 |
+| Pin Name     | GPIO    |
+| ------------ | ------- |
+| BATTERY_PIN  | GPIO 34 |
 | CHARGING_PIN | GPIO 32 |
 
 ## 🌐 Web Interface
 
 After uploading, open Serial Monitor to see the device IP address, then:
+
 1. Connect to the same WiFi network
 2. Open browser to `http://[device-ip]`
 3. Use the web dashboard to control the device

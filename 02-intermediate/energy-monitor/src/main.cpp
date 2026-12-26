@@ -30,17 +30,22 @@ float costPerKWh = 0.12;
 
 void measureCurrent() {
   const int numSamples = 1000;
-  float sum = 0;
+  double sum = 0;         // Of the readings
+  double squares = 0;     // Of their squares
   
   for (int i = 0; i < numSamples; i++) {
     int rawValue = analogRead(ACS712_PIN);
     float voltage = (rawValue / 4095.0) * 3.3;
-    float current = (voltage - 1.65) / SENSITIVITY;  // 1.65V is zero point
-    sum += current * current;
+    double current = voltage / SENSITIVITY;  // Still with the sensor's zero point in it
+    sum += current;
+    squares += current * current;
     delayMicroseconds(200);  // ~5kHz sampling
   }
   
-  currentRMS = sqrt(sum / numSamples);
+  // Mains current swings evenly around the zero point, so the average of the readings is the zero point.
+  // It is about 2.5V with a 5V supply, and different on every module
+  double zero = sum / numSamples;
+  currentRMS = sqrt(max(0.0, squares / numSamples - zero * zero));
   if (currentRMS < 0.1) currentRMS = 0;  // Noise threshold
   
   power = VOLTAGE * currentRMS;  // Assuming PF=1
@@ -145,7 +150,7 @@ void loop() {
 /*
  * ACS712 CURRENT SENSOR:
  * - Hall effect sensor
- * - AC/DC current measurement
+ * - AC/DC current measurement (this sketch measures AC only)
  * - 5A, 20A, 30A models
  * - Analog output
  * 
@@ -161,7 +166,9 @@ void loop() {
  * - Turn off breaker first!
  * 
  * CALIBRATION:
- * - Zero point: 1.65V (2.5V for 5V supply)
+ * - Zero point: found by itself (2.5V for 5V supply)
+ * - The output goes above 3.3V, the most an ESP32 pin may see, at about 12A peak (30A module). For more
+ *   current put a voltage divider before GPIO34 and lower SENSITIVITY by the same factor
  * - No load: Should read ~0A
  * - Adjust SENSITIVITY if needed
  * - Test with known load

@@ -23,7 +23,7 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
 // Battery pins
 #define BATTERY_PIN 34        // ADC pin for voltage divider
-#define CHARGING_PIN 32       // Input from charging IC (HIGH = charging)
+#define CHARGING_PIN 32       // From the TP4056 CHRG pin (LOW = charging)
 #define LOW_BATTERY_LED 2     // Warning LED
 
 // Battery configuration (adjust for your battery)
@@ -118,7 +118,7 @@ String getBatteryHealth() {
 void updateBatteryStatus() {
   batteryVoltage = readBatteryVoltage();
   batteryPercent = voltageToPercent(batteryVoltage);
-  isCharging = digitalRead(CHARGING_PIN) == HIGH;
+  isCharging = digitalRead(CHARGING_PIN) == LOW;
   lowBattery = (batteryPercent < LOW_BATTERY_THRESHOLD) && !isCharging;
   
   // Blink LED if low battery
@@ -286,7 +286,7 @@ void setup() {
   Serial.println("===================\n");
   
   pinMode(BATTERY_PIN, INPUT);
-  pinMode(CHARGING_PIN, INPUT);
+  pinMode(CHARGING_PIN, INPUT_PULLUP);  // CHRG only pulls the pin LOW
   pinMode(LOW_BATTERY_LED, OUTPUT);
   
   // Initial battery check
@@ -326,7 +326,8 @@ void loop() {
     printBatteryStatus();
     
     // Optional: Deep sleep when battery is very low
-    if (batteryPercent < 5 && !isCharging) {
+    // Below 1V there is no battery connected, only USB
+    if (batteryPercent < 5 && batteryVoltage > 1.0 && !isCharging) {
       Serial.println("💤 Critical battery - entering deep sleep");
       #ifdef ESP32
         esp_deep_sleep_start();

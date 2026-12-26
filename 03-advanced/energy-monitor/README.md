@@ -1,6 +1,9 @@
 # ⚡ Energy Monitor
 
-Energy Monitor (CT Clamp / ACS712 / PZEM-004T)
+Energy Monitor for a CT clamp on GPIO 34 and an AC voltage sensor on GPIO 35.
+
+Without a voltage sensor, remove the `VOLTAGE_PIN` line in `src/main.cpp`: it then uses a fixed voltage and power factor. Set
+`CURRENT_CAL` and `VOLTAGE_CAL` for your sensors, or the numbers are wrong.
 
 ## 📋 Overview
 
@@ -56,14 +59,15 @@ Libraries (auto-installed by PlatformIO):
 
 ## 🔌 Pin Configuration
 
-| Pin Name | GPIO |
-|----------|------|
-| CT_PIN | GPIO 34 |
+| Pin Name    | GPIO    |
+| ----------- | ------- |
+| CT_PIN      | GPIO 34 |
 | VOLTAGE_PIN | GPIO 35 |
 
 ## 🌐 Web Interface
 
 After uploading, open Serial Monitor to see the device IP address, then:
+
 1. Connect to the same WiFi network
 2. Open browser to `http://[device-ip]`
 3. Use the web dashboard to control the device

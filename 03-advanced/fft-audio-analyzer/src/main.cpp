@@ -1,7 +1,7 @@
 /**
  * FFT Audio Spectrum Analyzer
  * Real-time frequency analysis with OLED display
- * Visualize audio frequencies (20Hz - 20kHz)
+ * The highest frequency it can show is half the sampling rate, which it measures at the start
  */
 
 #include <Arduino.h>
@@ -24,7 +24,7 @@
 
 // FFT Configuration
 #define SAMPLES 512          // Must be power of 2
-#define SAMPLING_FREQUENCY 40000  // Hz (Nyquist theorem: max freq = sampling/2)
+#define SAMPLING_FREQUENCY 40000  // Hz wanted. analogRead() may be too slow for it, so the real rate is measured
 
 // Band configuration
 #define NUM_BANDS 16
@@ -37,6 +37,7 @@ ArduinoFFT<double> FFT = ArduinoFFT<double>();
 double vReal[SAMPLES];
 double vImag[SAMPLES];
 unsigned int sampling_period_us;
+double samplingRate = SAMPLING_FREQUENCY;  // Hz, measured with every set of samples
 
 int bandValues[NUM_BANDS] = {0};
 int bandPeaks[NUM_BANDS] = {0};
@@ -50,16 +51,22 @@ const int bandFreqs[NUM_BANDS + 1] = {
 // ============ AUDIO SAMPLING ============
 void sampleAudio() {
   unsigned long startTime = micros();
+  double sum = 0;
   
   for (int i = 0; i < SAMPLES; i++) {
-    vReal[i] = analogRead(MIC_PIN);
-    vImag[i] = 0;
-    
-    // Wait for next sample
+    // Wait for the time of this sample
     while (micros() - startTime < sampling_period_us * i) {
       // Busy wait for precise timing
     }
+    vReal[i] = analogRead(MIC_PIN);
+    vImag[i] = 0;
+    sum += vReal[i];
   }
+  samplingRate = SAMPLES * 1000000.0 / (micros() - startTime);
+  
+  // The microphone's output swings around a fixed voltage. Without this it would show up as a huge signal at 0 Hz
+  double average = sum / SAMPLES;
+  for (int i = 0; i < SAMPLES; i++) vReal[i] -= average;
 }
 
 // ============ FFT PROCESSING ============
@@ -71,8 +78,8 @@ void computeFFT() {
   
   // Map FFT bins to bands
   for (int band = 0; band < NUM_BANDS; band++) {
-    int startBin = (bandFreqs[band] * SAMPLES) / SAMPLING_FREQUENCY;
-    int endBin = (bandFreqs[band + 1] * SAMPLES) / SAMPLING_FREQUENCY;
+    int startBin = ceil(bandFreqs[band] * SAMPLES / samplingRate);
+    int endBin = ceil(bandFreqs[band + 1] * SAMPLES / samplingRate);
     
     double sum = 0;
     int count = 0;
@@ -142,7 +149,7 @@ void drawVU() {
   
   // Calculate overall volume
   double totalEnergy = 0;
-  for (int i = 0; i < SAMPLES / 2; i++) {
+  for (int i = 1; i < SAMPLES / 2; i++) {
     totalEnergy += vReal[i];
   }
   
@@ -187,7 +194,7 @@ void findDominantFrequency() {
     }
   }
   
-  double frequency = (peakBin * 1.0 * SAMPLING_FREQUENCY) / SAMPLES;
+  double frequency = peakBin * samplingRate / SAMPLES;
   
   if (peak > NOISE_THRESHOLD) {
     Serial.printf("🎵 Peak: %.1f Hz (magnitude: %.0f)\n", frequency, peak);
@@ -247,10 +254,10 @@ void setup() {
   
   Serial.printf("📊 FFT Configuration:\n");
   Serial.printf("   Samples: %d\n", SAMPLES);
-  Serial.printf("   Sampling rate: %d Hz\n", SAMPLING_FREQUENCY);
-  Serial.printf("   Max frequency: %d Hz\n", SAMPLING_FREQUENCY / 2);
-  Serial.printf("   Frequency resolution: %.1f Hz\n", 
-                (float)SAMPLING_FREQUENCY / SAMPLES);
+  sampleAudio();
+  Serial.printf("   Sampling rate: %.0f Hz (wanted: %d Hz)\n", samplingRate, SAMPLING_FREQUENCY);
+  Serial.printf("   Max frequency: %.0f Hz\n", samplingRate / 2);
+  Serial.printf("   Frequency resolution: %.1f Hz\n", samplingRate / SAMPLES);
   Serial.printf("   Bands: %d\n", NUM_BANDS);
   
   Serial.println("\n🎤 Microphone ready");

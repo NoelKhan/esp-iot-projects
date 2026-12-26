@@ -2,6 +2,11 @@
 
 AC/DC Current Sensor (ACS712)
 
+The sensor's output can go above 3.3 V, the most an ESP32 pin may see: at about 8 A peak (20 A module) with a 5 V supply. For more current, put a
+voltage divider before GPIO 34 and lower `SENSOR_SENSITIVITY` by the same factor.
+
+**Mains voltage can kill.** Do not work on live wires, and leave the mains side to an electrician.
+
 ## 📋 Overview
 
 **Category**: 02 Intermediate
@@ -56,13 +61,14 @@ Libraries (auto-installed by PlatformIO):
 
 ## 🔌 Pin Configuration
 
-| Pin Name | GPIO |
-|----------|------|
+| Pin Name           | GPIO    |
+| ------------------ | ------- |
 | CURRENT_SENSOR_PIN | GPIO 34 |
 
 ## 🌐 Web Interface
 
 After uploading, open Serial Monitor to see the device IP address, then:
+
 1. Connect to the same WiFi network
 2. Open browser to `http://[device-ip]`
 3. Use the web dashboard to control the device

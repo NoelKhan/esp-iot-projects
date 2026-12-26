@@ -57,7 +57,7 @@ float zeroOffset = ZERO_CURRENT_VOLTAGE;
 
 // ============ CURRENT MEASUREMENT ============
 float readCurrentRMS() {
-  long sum = 0;
+  double sum = 0;
   int samples = 0;
   
   // Sample for ~200ms (capture full AC cycles at 50/60Hz)
@@ -72,14 +72,14 @@ float readCurrentRMS() {
     float current = (voltage - zeroOffset) / (SENSOR_SENSITIVITY / 1000.0);
     
     // Sum of squares for RMS
-    sum += (long)(current * current * 1000000);
+    sum += current * current;
     samples++;
     
     delayMicroseconds(SAMPLE_INTERVAL_US);
   }
   
   // Calculate RMS
-  float rms = sqrt((float)sum / samples) / 1000.0;
+  float rms = sqrt(sum / samples);
   
   // Update peak
   if (rms > peakCurrent) {
@@ -357,6 +357,8 @@ void loop() {
  * - Current flows THROUGH the sensor
  * - Can measure AC or DC
  * - Add 0.1uF capacitor across OUT-GND for stability
+ * - The output goes above 3.3V, the most an ESP32 pin may see, at about 8A peak (20A module). For more
+ *   current put a voltage divider before GPIO34 and lower SENSOR_SENSITIVITY by the same factor
  * 
  * SAFETY:
  * ⚠️ HIGH VOLTAGE - Be careful with mains AC
