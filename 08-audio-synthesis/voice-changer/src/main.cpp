@@ -1,10 +1,10 @@
 #include <Arduino.h>
-// Skeleton for Audio Pass-through with Effect
+// OUTLINE ONLY: it does not read, change or play any sound yet
 // Requires INMP441 (I2S In) and MAX98357A (I2S Out)
 
 void setup() {
   Serial.begin(115200);
-  Serial.println("Voice Changer Effect (Pitch Shift)");
+  Serial.println("Voice changer: outline only, no sound is processed yet");
 }
 
 void loop() {

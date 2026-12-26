@@ -1,14 +1,15 @@
 # 📨 Eth Mqtt Client
 
-ESP32/ESP8266 Eth Mqtt Client project with PlatformIO
+**This is an outline, not a working project.** It connects to a public test broker over Ethernet, but sends and receives no messages.
 
 ## 📋 Overview
 
 **Category**: 22 Wired Ethernet
 
-### Features
+### What is there
 
-- ✅ MQTT Support
+- Ethernet and the MQTT connection, which it opens again if it drops
+- Missing: `client.publish()`, or `client.setCallback()` and `client.subscribe()`
 
 ## 🎯 Supported Boards
 
@@ -28,16 +29,9 @@ ESP32/ESP8266 Eth Mqtt Client project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 📚 Dependencies
 

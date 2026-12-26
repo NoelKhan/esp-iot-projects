@@ -115,7 +115,7 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 
 | Project                                                     | What it does                                            |
 | ----------------------------------------------------------- | ------------------------------------------------------- |
-| [air-quality-monitor](03-advanced/air-quality-monitor/)     | Monitor PM2.5, VOCs, CO2, temperature, and humidity     |
+| [air-quality-monitor](03-advanced/air-quality-monitor/)     | PM2.5, PM10, VOCs and estimated CO2 on a web page       |
 | [audio-streaming](03-advanced/audio-streaming/)             | Web radio and SD card player over I2S                   |
 | [battery-monitor](03-advanced/battery-monitor/)             | Battery Monitor for Portable IoT Devices                |
 | [ble-server](03-advanced/ble-server/)                       | BLE GATT server: write an LED, get notified of a value  |
@@ -133,7 +133,7 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 | [fingerprint-auth](03-advanced/fingerprint-auth/)           | R307 biometric access control                           |
 | [freertos-multitask](03-advanced/freertos-multitask/)       | FreeRTOS task management                                |
 | [gps-tracker](03-advanced/gps-tracker/)                     | NEO-6M position, track and GPX export on a web page     |
-| [heart-rate-monitor](03-advanced/heart-rate-monitor/)       | Heart Rate Monitor (MAX30102)                           |
+| [heart-rate-monitor](03-advanced/heart-rate-monitor/)       | Heart rate only (MAX30102), not a medical device        |
 | [home-assistant-mqtt](03-advanced/home-assistant-mqtt/)     | Home Assistant integration                              |
 | [ir-remote-control](03-advanced/ir-remote-control/)         | IR Remote Control                                       |
 | [led-matrix](03-advanced/led-matrix/)                       | Scrolling text, icons and a clock on MAX7219 modules    |
@@ -174,7 +174,7 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 | Project                                                     | What it does                       |
 | ----------------------------------------------------------- | ---------------------------------- |
 | [can-bus-vehicle-reader](04-expert/can-bus-vehicle-reader/) | OBD2 vehicle diagnostics (MCP2515) |
-| [edge-impulse-vibration](04-expert/edge-impulse-vibration/) | TinyML Vibration Analysis          |
+| [edge-impulse-vibration](04-expert/edge-impulse-vibration/) | Outline only: no sensor, no model  |
 | [ethernet-w5500-gateway](04-expert/ethernet-w5500-gateway/) | Hardwired W5500/LAN8720 Gateway    |
 | [rs485-modbus-master](04-expert/rs485-modbus-master/)       | Industrial PLC Controller          |
 | [usb-hid-keyboard](04-expert/usb-hid-keyboard/)             | USB Keyboard/BadUSB (S2/S3)        |
@@ -242,14 +242,14 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 | ------------------------------------------------------ | ------------------------------ |
 | [i2s-synthesizer](08-audio-synthesis/i2s-synthesizer/) | DSP Sine wave generation (I2S) |
 | [midi-controller](08-audio-synthesis/midi-controller/) | BLE MIDI Controller            |
-| [voice-changer](08-audio-synthesis/voice-changer/)     | Real-time pitch shift (DSP)    |
+| [voice-changer](08-audio-synthesis/voice-changer/)     | Outline only: no sound yet     |
 
 ### Protocols advanced (`09-protocols-advanced/`)
 
 | Project                                                       | What it does                   |
 | ------------------------------------------------------------- | ------------------------------ |
 | [bacnet-mstp](09-protocols-advanced/bacnet-mstp/)             | Building Automation RS485      |
-| [lora-mesh-network](09-protocols-advanced/lora-mesh-network/) | RadioHead Mesh Network         |
+| [lora-mesh-network](09-protocols-advanced/lora-mesh-network/) | Sender only (RadioHead)        |
 | [zigbee-gateway](09-protocols-advanced/zigbee-gateway/)       | Zigbee Coordination (ESP32-C6) |
 
 ### Retro gaming (`10-retro-gaming/`)
@@ -299,10 +299,10 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 
 ### Tinyml ai (`15-tinyml-ai/`)
 
-| Project                                                                | What it does               |
-| ---------------------------------------------------------------------- | -------------------------- |
-| [motion-gesture-recognition](15-tinyml-ai/motion-gesture-recognition/) | Accelerometer ML Inference |
-| [person-detection-cam](15-tinyml-ai/person-detection-cam/)             | ESP32-CAM Vision Logic     |
+| Project                                                                | What it does           |
+| ---------------------------------------------------------------------- | ---------------------- |
+| [motion-gesture-recognition](15-tinyml-ai/motion-gesture-recognition/) | Outline only: random   |
+| [person-detection-cam](15-tinyml-ai/person-detection-cam/)             | ESP32-CAM Vision Logic |
 
 ### Freertos os (`16-freertos-os/`)
 
@@ -325,7 +325,7 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 
 | Project                                                         | What it does             |
 | --------------------------------------------------------------- | ------------------------ |
-| [geofence-calculator](18-gnss-positioning/geofence-calculator/) | Haversine Distance Logic |
+| [geofence-calculator](18-gnss-positioning/geofence-calculator/) | Fixed position, no GPS   |
 | [gps-data-logger](18-gnss-positioning/gps-data-logger/)         | NMEA Parsing (TinyGPS++) |
 
 ### Epaper displays (`19-epaper-displays/`)
@@ -334,7 +334,7 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 | -------------------------------------------------------------------- | --------------------------- |
 | [epaper-badge](19-epaper-displays/epaper-badge/)                     | Wearable Name Tag           |
 | [epaper-partial-refresh](19-epaper-displays/epaper-partial-refresh/) | High-Speed Partial Updates  |
-| [epaper-weather-station](19-epaper-displays/epaper-weather-station/) | GxEPD2 2.9" Weather Display |
+| [epaper-weather-station](19-epaper-displays/epaper-weather-station/) | Fixed example, no live data |
 
 ### Database storage (`20-database-storage/`)
 
@@ -356,7 +356,7 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 
 | Project                                                     | What it does              |
 | ----------------------------------------------------------- | ------------------------- |
-| [eth-mqtt-client](22-wired-ethernet/eth-mqtt-client/)       | Reliable MQTT over RJ45   |
+| [eth-mqtt-client](22-wired-ethernet/eth-mqtt-client/)       | Connects, no messages yet |
 | [eth-static-ip](22-wired-ethernet/eth-static-ip/)           | Enterprise Network Config |
 | [lan8720-eth-server](22-wired-ethernet/lan8720-eth-server/) | LAN8720 RMII Web Server   |
 
@@ -367,7 +367,7 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 | [alexa-voice-control](23-modern-smart-home/alexa-voice-control/)       | Emulated Belkin WeMo (FauxMO) |
 | [apple-homekit-homespan](23-modern-smart-home/apple-homekit-homespan/) | Native HomeKit (No Bridge)    |
 | [home-assistant-webhook](23-modern-smart-home/home-assistant-webhook/) | Direct API Push to HA         |
-| [matter-light-bulb](23-modern-smart-home/matter-light-bulb/)           | Matter Protocol (C6/S3)       |
+| [matter-light-bulb](23-modern-smart-home/matter-light-bulb/)           | Outline only: no Matter yet   |
 
 ## Unverified (`unverified/`)
 

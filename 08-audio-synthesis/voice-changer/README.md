@@ -1,14 +1,15 @@
 # 🔧 Voice Changer
 
-ESP32/ESP8266 Voice Changer project with PlatformIO
+**This is an outline, not a working project.** It does not record, change or play any sound yet.
 
 ## 📋 Overview
 
 **Category**: 08 Audio Synthesis
 
-### Features
+### What is there
 
-- ✅ PlatformIO build system
+- Settings for the microphone and speaker connection (I2S)
+- Missing: starting I2S, reading the microphone, the pitch change and the output
 
 ## 🎯 Supported Boards
 
@@ -28,16 +29,9 @@ ESP32/ESP8266 Voice Changer project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 📁 Project Structure
 

@@ -2,7 +2,8 @@
 #include <ETH.h>
 #include <PubSubClient.h>
 
-// MQTT over Ethernet (Reliable, Lower latency than WiFi)
+// CONNECTION EXAMPLE ONLY: it connects to a public test broker, but sends and receives no messages.
+// Add client.publish(), or client.setCallback() and client.subscribe()
 
 WiFiClient ethClient;
 PubSubClient client(ethClient);
@@ -24,7 +25,7 @@ void setup() {
 void loop() {
   if (!client.connected() && ETH.localIP() != IPAddress(0,0,0,0)) {
        if (client.connect("ESP32-Eth-Client")) {
-           Serial.println("MQTT Connected over Ethernet");
+           Serial.println("MQTT connected over Ethernet (this example sends no messages)");
        }
   }
   client.loop();

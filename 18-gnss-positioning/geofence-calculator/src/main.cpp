@@ -1,7 +1,7 @@
 #include <Arduino.h>
 #include <TinyGPSPlus.h>
 
-// Geofencing Logic
+// CALCULATION EXAMPLE ONLY: it uses a fixed position. No GPS module is read, so it always reports "inside"
 // Calculate distance to target
 
 TinyGPSPlus gps;
@@ -16,23 +16,23 @@ void setup() {
 }
 
 void loop() {
-  // Simulate reading logic (usually from Serial)
   
   // Calculate distance
-  // Only valid if we had a fix. Simulating a fix near the tower:
+  // Fixed example position near the tower. With a GPS module: gps.location.lat() and gps.location.lng(), and only
+  // while gps.location.isValid() and gps.location.age() is small
   double currentLat = 48.8585; 
   double currentLng = 2.2946;
   
   double distance = gps.distanceBetween(currentLat, currentLng, TARGET_LAT, TARGET_LNG);
   
-  Serial.print("Distance to Target: ");
+  Serial.print("Example position, no GPS. Distance to target: ");
   Serial.print(distance);
   Serial.println(" meters");
   
   if (distance < RADIUS_METERS) {
-      Serial.println("STATUS: INSIDE ZONE");
+      Serial.println("EXAMPLE STATUS: INSIDE ZONE");
   } else {
-      Serial.println("STATUS: OUTSIDE ZONE");
+      Serial.println("EXAMPLE STATUS: OUTSIDE ZONE");
   }
   
   delay(2000);

@@ -1,14 +1,15 @@
 # 📄 Epaper Weather Station
 
-CS=5*/ 5, /*DC=17*/ 17, /*RST=16*/ 16, /*BUSY=4*/ 4));
+**This is an outline, not a working project.** It shows a fixed example text on a 2.9" e-paper display, not real weather.
 
 ## 📋 Overview
 
 **Category**: 19 Epaper Displays
 
-### Features
+### What is there
 
-- ✅ PlatformIO build system
+- The layout on the display, connected to CS 5, DC 17, RST 16, BUSY 4
+- Missing: Wi-Fi, a weather service and regular updates
 
 ## 🎯 Supported Boards
 
@@ -28,16 +29,9 @@ CS=5*/ 5, /*DC=17*/ 17, /*RST=16*/ 16, /*BUSY=4*/ 4));
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 📚 Dependencies
 

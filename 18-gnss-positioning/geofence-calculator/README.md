@@ -1,14 +1,15 @@
 # 🔧 Geofence Calculator
 
-ESP32/ESP8266 Geofence Calculator project with PlatformIO
+**This is an outline, not a working project.** It calculates with a fixed example position and never reads a GPS module, so it always reports "inside".
 
 ## 📋 Overview
 
 **Category**: 18 Gnss Positioning
 
-### Features
+### What is there
 
-- ✅ PlatformIO build system
+- Distance to a target and the comparison with a radius (TinyGPSPlus)
+- Missing: reading a GPS module and checking that its position is valid and recent
 
 ## 🎯 Supported Boards
 
@@ -28,16 +29,9 @@ ESP32/ESP8266 Geofence Calculator project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 📚 Dependencies
 

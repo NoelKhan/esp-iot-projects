@@ -8,6 +8,8 @@
 #define RFM95_RST 14
 #define RFM95_INT 2
 
+// SENDER ONLY: it sends from address 1 to address 2. The node with address 2, which has to receive and confirm the
+// messages with manager.recvfromAck(), is not part of this project. Without it every message ends in "Routing failed"
 #define CLIENT_ADDRESS 1
 #define SERVER_ADDRESS 2
 
@@ -32,7 +34,7 @@ void loop() {
   if (manager.sendtoWait(data, sizeof(data), SERVER_ADDRESS) == RH_ROUTER_ERROR_NONE) {
     Serial.println("Sent!");
   } else {
-    Serial.println("Routing failed");
+    Serial.println("Routing failed (is a receiver with address 2 running?)");
   }
   delay(5000);
 }

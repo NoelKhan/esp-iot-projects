@@ -1,14 +1,15 @@
 # 🔧 Lora Mesh Network
 
-ESP32/ESP8266 Lora Mesh Network project with PlatformIO
+**This is an outline, not a working project.** Only the sender is here. Without a second board that receives, every message ends in "Routing failed".
 
 ## 📋 Overview
 
 **Category**: 09 Protocols Advanced
 
-### Features
+### What is there
 
-- ✅ PlatformIO build system
+- A node with address 1 that sends to address 2 with RadioHead's RHMesh
+- Missing: the program for address 2, which receives and confirms with `recvfromAck()`
 
 ## 🎯 Supported Boards
 
@@ -28,16 +29,9 @@ ESP32/ESP8266 Lora Mesh Network project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 📚 Dependencies
 

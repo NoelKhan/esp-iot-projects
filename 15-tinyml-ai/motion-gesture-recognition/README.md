@@ -1,14 +1,15 @@
 # 👀 Motion Gesture Recognition
 
-ESP32/ESP8266 Motion Gesture Recognition project with PlatformIO
+**This is an outline, not a working project.** The gestures it prints come from random numbers. There is no motion sensor and no trained model.
 
 ## 📋 Overview
 
 **Category**: 15 Tinyml Ai
 
-### Features
+### What is there
 
-- ✅ PlatformIO build system
+- A loop that prints one of three gesture names
+- Missing: an accelerometer, recorded training data and a trained model
 
 ## 🎯 Supported Boards
 
@@ -28,16 +29,9 @@ ESP32/ESP8266 Motion Gesture Recognition project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 📁 Project Structure
 

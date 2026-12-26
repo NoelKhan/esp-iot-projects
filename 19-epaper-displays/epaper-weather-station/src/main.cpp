@@ -1,4 +1,5 @@
 #include <Arduino.h>
+// LAYOUT EXAMPLE ONLY: the weather below is fixed text. There is no Wi-Fi and no weather service in this sketch
 // GxEPD2 E-Paper Library
 #include <GxEPD2_BW.h>
 #include <Fonts/FreeMonoBold9pt7b.h>
@@ -10,7 +11,7 @@ void setup() {
   Serial.begin(115200);
   display.init(115200);
 
-  Serial.println("Updating E-Paper...");
+  Serial.println("Showing example text, not real weather...");
 
   display.setRotation(1);
   display.setFont(&FreeMonoBold9pt7b);
@@ -30,7 +31,7 @@ void setup() {
     display.setTextSize(1);
     
     display.setCursor(0, 90);
-    display.print("Rain expected");
+    display.print("Example, not live");
   } while (display.nextPage());
   
   Serial.println("Done. Deep Sleep advisable now.");

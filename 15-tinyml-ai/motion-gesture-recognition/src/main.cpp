@@ -1,10 +1,11 @@
 #include <Arduino.h>
+// OUTLINE ONLY: the input is random numbers. No motion sensor is read and there is no trained model
 // Simplified structure for Motion Classification
 // Usually involves collecting accelerometer data (x,y,z) over a time window
 
 void setup() {
   Serial.begin(115200);
-  Serial.println("Motion Classifier Initialized");
+  Serial.println("Motion classifier: outline only, the gestures below come from random numbers");
 }
 
 void loop() {
@@ -20,11 +21,11 @@ void loop() {
   float result = 0.0;
   // Simulated "Model"
   if (features[0] > 5.0 && features[2] < 2.0) {
-      Serial.println("Gesture: WAVE");
+      Serial.println("Random example gesture: WAVE");
   } else if (features[0] < 2.0) {
-      Serial.println("Gesture: IDLE");
+      Serial.println("Random example gesture: IDLE");
   } else {
-      Serial.println("Gesture: UNKNOWN");
+      Serial.println("Random example gesture: UNKNOWN");
   }
   
   delay(500);

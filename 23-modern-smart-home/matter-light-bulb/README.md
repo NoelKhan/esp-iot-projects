@@ -1,15 +1,15 @@
 # 💡 Matter Light Bulb
 
-ESP32/ESP8266 Matter Light Bulb project with PlatformIO
+**This is an outline, not a working project.** All Matter calls are commented out, so no smart home app can find it, and it does not switch an LED.
 
 ## 📋 Overview
 
 **Category**: 23 Modern Smart Home
 
-### Features
+### What is there
 
-- ✅ PlatformIO build system
-- ✅ WiFi connectivity
+- Comments that show where a Matter device would be started
+- Missing: a Matter library or ESP-Matter, the pairing code and the LED
 
 ## 🎯 Supported Boards
 
@@ -26,16 +26,9 @@ ESP32/ESP8266 Matter Light Bulb project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 📁 Project Structure
 
