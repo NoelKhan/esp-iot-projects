@@ -175,9 +175,9 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 | ----------------------------------------------------------- | ---------------------------------- |
 | [can-bus-vehicle-reader](04-expert/can-bus-vehicle-reader/) | OBD2 vehicle diagnostics (MCP2515) |
 | [edge-impulse-vibration](04-expert/edge-impulse-vibration/) | Outline only: no sensor, no model  |
-| [ethernet-w5500-gateway](04-expert/ethernet-w5500-gateway/) | Hardwired W5500/LAN8720 Gateway    |
+| [ethernet-w5500-gateway](04-expert/ethernet-w5500-gateway/) | Ethernet client over W5500         |
 | [rs485-modbus-master](04-expert/rs485-modbus-master/)       | Industrial PLC Controller          |
-| [usb-hid-keyboard](04-expert/usb-hid-keyboard/)             | USB Keyboard/BadUSB (S2/S3)        |
+| [usb-hid-keyboard](04-expert/usb-hid-keyboard/)             | USB Keyboard/BadUSB (S3)           |
 
 ### Security projects (`04-security-projects/`)
 
@@ -223,7 +223,7 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 | Project                                                              | What it does                |
 | -------------------------------------------------------------------- | --------------------------- |
 | [bldc-esc-control](06-motor-control/bldc-esc-control/)               | Brushless Drone Motor ESC   |
-| [dc-motor-encoder](06-motor-control/dc-motor-encoder/)               | PID Position Control        |
+| [dc-motor-encoder](06-motor-control/dc-motor-encoder/)               | Runs to an encoder count    |
 | [haptic-feedback-drv2605](06-motor-control/haptic-feedback-drv2605/) | Haptic feedback driver      |
 | [servo-pca9685](06-motor-control/servo-pca9685/)                     | 16-Channel Servo Driver     |
 | [stepper-accelstepper](06-motor-control/stepper-accelstepper/)       | Smooth accleration stepping |
@@ -299,10 +299,10 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 
 ### Tinyml ai (`15-tinyml-ai/`)
 
-| Project                                                                | What it does           |
-| ---------------------------------------------------------------------- | ---------------------- |
-| [motion-gesture-recognition](15-tinyml-ai/motion-gesture-recognition/) | Outline only: random   |
-| [person-detection-cam](15-tinyml-ai/person-detection-cam/)             | ESP32-CAM Vision Logic |
+| Project                                                                | What it does         |
+| ---------------------------------------------------------------------- | -------------------- |
+| [motion-gesture-recognition](15-tinyml-ai/motion-gesture-recognition/) | Outline only: random |
+| [person-detection-cam](15-tinyml-ai/person-detection-cam/)             | Outline: no model    |
 
 ### Freertos os (`16-freertos-os/`)
 
@@ -340,7 +340,7 @@ See [tools/WOKWI_SIMULATOR.md](tools/WOKWI_SIMULATOR.md).
 
 | Project                                                             | What it does                 |
 | ------------------------------------------------------------------- | ---------------------------- |
-| [littlefs-file-manager](20-database-storage/littlefs-file-manager/) | Internal Flash File Server   |
+| [littlefs-file-manager](20-database-storage/littlefs-file-manager/) | Flash files over serial      |
 | [nvs-preferences](20-database-storage/nvs-preferences/)             | Key-Value Persistent Storage |
 | [sqlite-embedded](20-database-storage/sqlite-embedded/)             | SQL Database on SD Card      |
 

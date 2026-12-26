@@ -28,16 +28,9 @@ ESP32/ESP8266 Accel Stepper Control project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 📚 Dependencies
 
@@ -47,9 +40,9 @@ Libraries (auto-installed by PlatformIO):
 
 ## 🔌 Pin Configuration
 
-| Pin Name | GPIO |
-|----------|------|
-| DIR_PIN | GPIO 26 |
+| Pin Name | GPIO    |
+| -------- | ------- |
+| DIR_PIN  | GPIO 26 |
 | STEP_PIN | GPIO 25 |
 
 ## 📁 Project Structure

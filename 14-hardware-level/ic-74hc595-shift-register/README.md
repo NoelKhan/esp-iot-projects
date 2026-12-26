@@ -28,23 +28,16 @@ ESP32/ESP8266 Ic 74Hc595 Shift Register project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 🔌 Pin Configuration
 
-| Pin Name | GPIO |
-|----------|------|
-| DATA_PIN | GPIO 23 |
-| LATCH_PIN | GPIO 5 |
+| Pin Name  | GPIO    |
+| --------- | ------- |
+| DATA_PIN  | GPIO 23 |
+| LATCH_PIN | GPIO 5  |
 | CLOCK_PIN | GPIO 18 |
 
 ## 📁 Project Structure

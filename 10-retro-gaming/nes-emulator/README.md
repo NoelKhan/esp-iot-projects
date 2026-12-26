@@ -2,13 +2,11 @@
 
 ESP32/ESP8266 Nes Emulator project with PlatformIO
 
+**Outline only.** The sketch prints one line and contains no emulator. See Espressif's `esp32-nesemu` for a real one.
+
 ## 📋 Overview
 
 **Category**: 10 Retro Gaming
-
-### Features
-
-- ✅ Web Dashboard
 
 ## 🎯 Supported Boards
 
@@ -28,23 +26,9 @@ ESP32/ESP8266 Nes Emulator project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
-
-## 🌐 Web Interface
-
-After uploading, open Serial Monitor to see the device IP address, then:
-1. Connect to the same WiFi network
-2. Open browser to `http://[device-ip]`
-3. Use the web dashboard to control the device
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 📁 Project Structure
 

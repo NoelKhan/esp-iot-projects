@@ -28,16 +28,13 @@ ESP32/ESP8266 Apple Homekit Homespan project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
+5. **Connect to Wi-Fi**: type `W` in the serial monitor, press Enter and follow the questions. HomeSpan stores the network
+   itself, so there is nothing to fill in in `src/main.cpp`.
+6. **Pair**: add the accessory in the Home app. HomeSpan's standard setup code is `466-37-726`; change it with `S` followed by
+   eight digits of your own.
 
 ## 📚 Dependencies
 

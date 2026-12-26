@@ -6,10 +6,6 @@ ESP32/ESP8266 Smart Watch Core project with PlatformIO
 
 **Category**: 11 Wearables
 
-### Features
-
-- ✅ BLE Support
-
 ## 🎯 Supported Boards
 
 - `esp32` - ESP32 DevKit
@@ -28,16 +24,9 @@ ESP32/ESP8266 Smart Watch Core project with PlatformIO
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
-
-   ```cpp
-   const char* WIFI_SSID = "your-ssid";
-   const char* WIFI_PASSWORD = "your-password";
-   ```
-
-3. **Build**: `pio run`
-4. **Upload**: `pio run -t upload`
-5. **Monitor**: `pio device monitor`
+2. **Build**: `pio run`
+3. **Upload**: `pio run -t upload`
+4. **Monitor**: `pio device monitor`
 
 ## 📚 Dependencies
 

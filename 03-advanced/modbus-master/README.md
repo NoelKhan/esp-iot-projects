@@ -165,13 +165,14 @@ GND → Device GND (optional, improves reliability)
 
 // PZEM-016 Modbus registers
 #define PZEM_VOLTAGE    0x0000  // Voltage (V)
-#define PZEM_CURRENT    0x0001  // Current (A)
-#define PZEM_POWER_L    0x0002  // Power low word (W)
-#define PZEM_POWER_H    0x0003  // Power high word
-#define PZEM_ENERGY_L   0x0004  // Energy low word (Wh)
-#define PZEM_ENERGY_H   0x0005  // Energy high word
-#define PZEM_FREQUENCY  0x0006  // Frequency (Hz)
-#define PZEM_PF         0x0007  // Power factor
+#define PZEM_CURRENT_L  0x0001  // Current low word (A)
+#define PZEM_CURRENT_H  0x0002  // Current high word
+#define PZEM_POWER_L    0x0003  // Power low word (W)
+#define PZEM_POWER_H    0x0004  // Power high word
+#define PZEM_ENERGY_L   0x0005  // Energy low word (Wh)
+#define PZEM_ENERGY_H   0x0006  // Energy high word
+#define PZEM_FREQUENCY  0x0007  // Frequency (Hz)
+#define PZEM_PF         0x0008  // Power factor
 
 #define PZEM_ADDRESS    0x01    // Modbus slave address
 
@@ -220,10 +221,12 @@ void loop() {
         Serial.println("Error reading voltage");
     }
 
-    // Read current
-    result = modbus.readInputRegisters(PZEM_CURRENT, 1);
+    // Read current (2 registers, 32-bit)
+    result = modbus.readInputRegisters(PZEM_CURRENT_L, 2);
     if (result == modbus.ku8MBSuccess) {
-        current = modbus.getResponseBuffer(0) / 100.0;  // Scale: 0.01A
+        uint32_t currentRaw = ((uint32_t)modbus.getResponseBuffer(1) << 16) |
+                               modbus.getResponseBuffer(0);
+        current = currentRaw / 1000.0;  // Scale: 0.001A
     }
 
     // Read power (2 registers, 32-bit)
@@ -257,7 +260,7 @@ void loop() {
     // Display results
     Serial.println("==== PZEM-016 Reading ====");
     Serial.printf("Voltage:   %.1f V\n", voltage);
-    Serial.printf("Current:   %.2f A\n", current);
+    Serial.printf("Current:   %.3f A\n", current);
     Serial.printf("Power:     %.1f W\n", power);
     Serial.printf("Energy:    %.3f kWh\n", energy);
     Serial.printf("Frequency: %.1f Hz\n", frequency);
@@ -399,19 +402,21 @@ void loop() {
         publishFloat("home/power/voltage", voltage);
     }
 
-    if (modbus.readInputRegisters(0x0001, 1) == modbus.ku8MBSuccess) {
-        current = modbus.getResponseBuffer(0) / 100.0;
+    if (modbus.readInputRegisters(0x0001, 2) == modbus.ku8MBSuccess) {
+        uint32_t currentRaw = ((uint32_t)modbus.getResponseBuffer(1) << 16) |
+                               modbus.getResponseBuffer(0);
+        current = currentRaw / 1000.0;
         publishFloat("home/power/current", current);
     }
 
-    if (modbus.readInputRegisters(0x0002, 2) == modbus.ku8MBSuccess) {
+    if (modbus.readInputRegisters(0x0003, 2) == modbus.ku8MBSuccess) {
         uint32_t powerRaw = ((uint32_t)modbus.getResponseBuffer(1) << 16) |
                              modbus.getResponseBuffer(0);
         power = powerRaw / 10.0;
         publishFloat("home/power/power", power);
     }
 
-    if (modbus.readInputRegisters(0x0004, 2) == modbus.ku8MBSuccess) {
+    if (modbus.readInputRegisters(0x0005, 2) == modbus.ku8MBSuccess) {
         uint32_t energyRaw = ((uint32_t)modbus.getResponseBuffer(1) << 16) |
                               modbus.getResponseBuffer(0);
         energy = energyRaw / 1000.0;
