@@ -45,7 +45,7 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
   } else if (type == WS_EVT_DATA) {
     String message = "";
     for (size_t i = 0; i < len; i++) {
-      message += (char)data[i];
+      message += data[i] < 0x20 ? ' ' : (char)data[i];  // Control characters would break the JSON
     }
     
     Serial.printf("💬 User #%u: %s\n", client->id(), message.c_str());

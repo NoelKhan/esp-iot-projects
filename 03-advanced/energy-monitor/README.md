@@ -3,7 +3,7 @@
 Energy Monitor for a CT clamp on GPIO 34 and an AC voltage sensor on GPIO 35.
 
 Without a voltage sensor, remove the `VOLTAGE_PIN` line in `src/main.cpp`: it then uses a fixed voltage and power factor. Set
-`CURRENT_CAL` and `VOLTAGE_CAL` for your sensors, or the numbers are wrong.
+`CT_CALIBRATION` and `VOLTAGE_CALIBRATION` for your sensors, or the numbers are wrong.
 
 ## 📋 Overview
 

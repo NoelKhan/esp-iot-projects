@@ -167,8 +167,10 @@ void loop() {
  * 
  * CALIBRATION:
  * - Zero point: found by itself (2.5V for 5V supply)
- * - The output goes above 3.3V, the most an ESP32 pin may see, at about 12A peak (30A module). For more
- *   current put a voltage divider before GPIO34 and lower SENSITIVITY by the same factor
+ * - With a 5V supply, put a voltage divider before GPIO34: 10k from OUT to the pin, 10k from the pin to GND, and
+ *   halve SENSITIVITY (0.033 for the 30A module). The ESP32 measures correctly only up to about
+ *   2.45V, and the output is already 2.5V without any current: without a divider the values can be 5 to 25% wrong
+ * - Without a divider the output also passes 3.3V, the most the pin may see, at about 12A peak (30A module)
  * - No load: Should read ~0A
  * - Adjust SENSITIVITY if needed
  * - Test with known load

@@ -257,7 +257,8 @@ void setup() {
 }
 
 bool readPMSData(PMSData* data) {
-    // Wait for start bytes (0x42 0x4D)
+    // Skip to the start of a message (0x42 0x4D)
+    while (Serial2.available() && Serial2.peek() != 0x42) Serial2.read();
     if (Serial2.available() < 32) return false;
 
     uint8_t buffer[32];
@@ -354,6 +355,7 @@ Adafruit_SSD1306 display(128, 64, &Wire, -1);
 
 // Global sensor data
 struct SensorData {
+    bool pmValid;  // false until the first particle reading
     uint16_t pm2_5;
     uint16_t pm10;
     uint16_t tvoc;
@@ -418,11 +420,11 @@ void loop() {
 
 void readSensors() {
     // Read PMS5003 (PM data). Copy PMSData, readPMSData() and the Serial2.begin() line from Project 1.
-    // Until the first reading arrives, the values are 0 and mean nothing
     PMSData pms;
     if (readPMSData(&pms)) {
         sensorData.pm2_5 = pms.pm2_5_env;
         sensorData.pm10 = pms.pm10_env;
+        sensorData.pmValid = true;
     }
 
     // Read CCS811 (VOC + eCO2)
@@ -456,7 +458,9 @@ void updateDisplay() {
     // Air quality status
     display.setTextSize(2);
     display.setCursor(0, 56);
-    if (sensorData.pm2_5 < 12) {
+    if (!sensorData.pmValid) {
+        display.print("NO DATA");
+    } else if (sensorData.pm2_5 < 12) {
         display.print("GOOD");
     } else if (sensorData.pm2_5 < 35) {
         display.print("OK");
@@ -586,8 +590,8 @@ void handleRoot() {
             fetch('/data')
                 .then(r => r.json())
                 .then(data => {
-                    document.getElementById('pm25').textContent = data.pm2_5;
-                    document.getElementById('pm10').textContent = data.pm10;
+                    document.getElementById('pm25').textContent = data.pm2_5 ?? '--';
+                    document.getElementById('pm10').textContent = data.pm10 ?? '--';
                     document.getElementById('tvoc').textContent = data.tvoc;
                     document.getElementById('eco2').textContent = data.eco2;
                     document.getElementById('temp').textContent = data.temp.toFixed(1);
@@ -595,7 +599,10 @@ void handleRoot() {
 
                     // Air quality status
                     const statusEl = document.getElementById('status');
-                    if (data.pm2_5 < 12) {
+                    if (data.pm2_5 === null) {
+                        statusEl.textContent = 'NO DATA';
+                        statusEl.className = 'status';
+                    } else if (data.pm2_5 < 12) {
                         statusEl.textContent = 'GOOD';
                         statusEl.className = 'status good';
                     } else if (data.pm2_5 < 35) {
@@ -620,8 +627,8 @@ void handleRoot() {
 
 void handleData() {
     String json = "{";
-    json += "\"pm2_5\":" + String(sensorData.pm2_5) + ",";
-    json += "\"pm10\":" + String(sensorData.pm10) + ",";
+    json += "\"pm2_5\":" + (sensorData.pmValid ? String(sensorData.pm2_5) : String("null")) + ",";
+    json += "\"pm10\":" + (sensorData.pmValid ? String(sensorData.pm10) : String("null")) + ",";
     json += "\"tvoc\":" + String(sensorData.tvoc) + ",";
     json += "\"eco2\":" + String(sensorData.eco2) + ",";
     json += "\"temp\":" + String(sensorData.temp, 1) + ",";

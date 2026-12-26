@@ -8,8 +8,8 @@
 
 ### What is there
 
-- Settings for the microphone and speaker connection (I2S)
-- Missing: starting I2S, reading the microphone, the pitch change and the output
+- Comments that name the parts (INMP441 microphone, MAX98357A amplifier) and the three steps
+- Missing: the pins and I2S settings, reading the microphone, the pitch change and the output
 
 ## 🎯 Supported Boards
 

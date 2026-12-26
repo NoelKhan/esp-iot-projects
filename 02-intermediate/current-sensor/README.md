@@ -2,8 +2,10 @@
 
 AC/DC Current Sensor (ACS712)
 
-The sensor's output can go above 3.3 V, the most an ESP32 pin may see: at about 8 A peak (20 A module) with a 5 V supply. For more current, put a
-voltage divider before GPIO 34 and lower `SENSOR_SENSITIVITY` by the same factor.
+**Use a voltage divider with a 5 V supply**: 10k from the sensor's output to GPIO 34, 10k from GPIO 34 to ground, and halve
+`SENSOR_SENSITIVITY` (50.0 for the 20 A module). The ESP32 measures correctly only up to about 2.45 V, and the output is already
+2.5 V without any current. Without a divider the values can be 5 to 25% wrong, and above about 8 A peak (20 A module) the
+output passes 3.3 V, the most the pin may see.
 
 **Mains voltage can kill.** Do not work on live wires, and leave the mains side to an electrician.
 

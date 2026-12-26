@@ -357,8 +357,10 @@ void loop() {
  * - Current flows THROUGH the sensor
  * - Can measure AC or DC
  * - Add 0.1uF capacitor across OUT-GND for stability
- * - The output goes above 3.3V, the most an ESP32 pin may see, at about 8A peak (20A module). For more
- *   current put a voltage divider before GPIO34 and lower SENSOR_SENSITIVITY by the same factor
+ * - With a 5V supply, put a voltage divider before GPIO34: 10k from OUT to the pin, 10k from the pin to GND, and
+ *   halve SENSOR_SENSITIVITY (50.0 for the 20A module). The ESP32 measures correctly only up to about
+ *   2.45V, and the output is already 2.5V without any current: without a divider the values can be 5 to 25% wrong
+ * - Without a divider the output also passes 3.3V, the most the pin may see, at about 8A peak (20A module)
  * 
  * SAFETY:
  * ⚠️ HIGH VOLTAGE - Be careful with mains AC
