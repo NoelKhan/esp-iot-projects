@@ -15,6 +15,10 @@
 const char* ssid = "YOUR_WIFI_SSID";
 const char* password = "YOUR_WIFI_PASSWORD";
 
+// Login for the web page. The page refuses everything until you set your own password (8 characters or more)
+const char* WEB_USER = "admin";
+const char* WEB_PASSWORD = "changeme";
+
 // I2S Microphone pins (INMP441)
 #define I2S_WS  25   // LRCLK
 #define I2S_SD  33   // DOUT
@@ -32,6 +36,25 @@ std::atomic<bool> recordRequested(false);
 std::atomic<bool> isRecording(false);
 std::atomic<bool> lastRecordingOk(true);
 int recordingCount = 0;
+
+// ============ LOGIN ============
+// Returns 0 if the request may go on, otherwise the HTTP code to refuse it with.
+// A request that changes something also needs the X-Web-UI header. Another website cannot add it, so it cannot use a
+// login that the browser remembers.
+int whyRefused(AsyncWebServerRequest *request) {
+  if (strcmp(WEB_PASSWORD, "changeme") == 0 || strlen(WEB_PASSWORD) < 8) return 403;
+  if (!request->authenticate(WEB_USER, WEB_PASSWORD)) return 401;
+  if (request->method() != HTTP_GET && !request->hasHeader("X-Web-UI")) return 403;
+  return 0;
+}
+
+// Runs before every page.
+void checkLogin(AsyncWebServerRequest *request, ArMiddlewareNext next) {
+  int code = whyRefused(request);
+  if (code == 0) next();
+  else if (code == 401) request->requestAuthentication();
+  else request->send(code, "text/plain", "Refused. Set your own WEB_PASSWORD (8 characters or more) in src/main.cpp and use the web page.");
+}
 
 // Only recordings may be played or deleted, not other files on the card
 bool isRecordingName(const String& name) {
@@ -165,13 +188,14 @@ button{background:#3b82f6;color:#fff;border:none;padding:15px 30px;margin:5px;fo
 <div class="info" id="status">Ready to record (10 seconds)</div>
 <div id="player"></div>
 <script>
+const CHANGE={method:'POST',headers:{'X-Web-UI':'1'}};  // For requests that change something
 let recording=false;
 function record(){
   if(recording) return;
   recording=true;
   document.getElementById('recBtn').className='record-btn recording';
   document.getElementById('status').textContent='🔴 Recording...';
-  fetch('/record').then(r=>{
+  fetch('/record',CHANGE).then(r=>{
     if(!r.ok) throw new Error();
     setTimeout(checkStatus,1000);
   }).catch(()=>finished('❌ Could not start the recording'));
@@ -200,7 +224,7 @@ function loadRecordings(){
 }
 function del(file){
   if(confirm('Delete '+file+'?')){
-    fetch('/delete?file='+file).then(()=>loadRecordings());
+    fetch('/delete?file='+file,CHANGE).then(()=>loadRecordings());
   }
 }
 loadRecordings();
@@ -223,11 +247,13 @@ void setup() {
   while (WiFi.status() != WL_CONNECTED) delay(500);
   Serial.println("✅ WiFi: " + WiFi.localIP().toString());
   
+  server.addMiddleware(checkLogin);
+  
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *r){ 
     r->send(200, "text/html", html); 
   });
   
-  server.on("/record", HTTP_GET, [](AsyncWebServerRequest *r){
+  server.on("/record", HTTP_POST, [](AsyncWebServerRequest *r){
     if (recordRequested || isRecording) {
       r->send(409, "text/plain", "Already recording");
       return;
@@ -266,7 +292,7 @@ void setup() {
     else r->send(404, "text/plain", "No such recording");
   });
   
-  server.on("/delete", HTTP_GET, [](AsyncWebServerRequest *r){
+  server.on("/delete", HTTP_POST, [](AsyncWebServerRequest *r){
     String file = r->hasParam("file") ? r->getParam("file")->value() : String("");
     if (recordRequested || isRecording) r->send(409, "text/plain", "Recording, try again later");
     else if (isRecordingName(file) && SD.remove(file)) r->send(200, "text/plain", "Deleted");

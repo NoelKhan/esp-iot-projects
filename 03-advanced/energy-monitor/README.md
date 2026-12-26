@@ -33,16 +33,27 @@ Without a voltage sensor, remove the `VOLTAGE_PIN` line in `src/main.cpp`: it th
 ### Installation
 
 1. **Open project** in PlatformIO
-2. **Configure** WiFi credentials in `src/main.cpp`:
+2. **Configure** `src/main.cpp`:
 
    ```cpp
    const char* WIFI_SSID = "your-ssid";
    const char* WIFI_PASSWORD = "your-password";
+   const char* WEB_PASSWORD = "your own password, 8 characters or more";
+   const char* TIME_ZONE = "AEST-10AEDT,M10.1.0,M4.1.0/3";  // Sydney. The default is UTC
    ```
 
 3. **Build**: `pio run`
 4. **Upload**: `pio run -t upload`
 5. **Monitor**: `pio device monitor`
+
+## 📅 Totals
+
+The day and month totals start again at midnight and on the 1st in your `TIME_ZONE`. They are saved every 10 minutes, so a power
+cut loses at most that much. Until the board has the time from the internet, the page says "Since Start".
+
+The page has no login: anyone on your network can read it. Only a reset needs one: send a `POST` to `/api/reset` as user
+`admin` with your `WEB_PASSWORD` and the header `X-Web-UI: 1`. It is refused while the password is `changeme` or shorter than 8
+characters. The page uses plain HTTP, so don't open it to the internet.
 
 ## 📚 Dependencies
 

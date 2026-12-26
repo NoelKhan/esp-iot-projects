@@ -10,9 +10,18 @@
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
 #include <DHT.h>
+#include <atomic>
+#include <time.h>
 
 const char* ssid = "YOUR_WIFI_SSID";
 const char* password = "YOUR_WIFI_PASSWORD";
+
+// Login for the web page. The page refuses everything until you set your own password (8 characters or more)
+const char* WEB_USER = "admin";
+const char* WEB_PASSWORD = "changeme";
+
+// Your time zone, for the dates in the log. Sydney: "AEST-10AEDT,M10.1.0,M4.1.0/3"
+const char* TIME_ZONE = "UTC0";
 
 #define SD_CS 5
 #define DHT_PIN 4
@@ -25,6 +34,55 @@ String currentFile = "/datalog.csv";
 unsigned long logInterval = 10000;  // 10 seconds
 unsigned long lastLog = 0;
 int recordCount = 0;
+float lastTemp = NAN, lastHumidity = NAN;  // NAN: no reading
+
+// The web page asks, loop() does it, so that only one of them uses the sensor and the card
+std::atomic<bool> logRequested(false);
+std::atomic<bool> clearRequested(false);
+
+// ============ LOGIN ============
+// Returns 0 if the request may go on, otherwise the HTTP code to refuse it with.
+// A request that changes something also needs the X-Web-UI header. Another website cannot add it, so it cannot use a
+// login that the browser remembers.
+int whyRefused(AsyncWebServerRequest *request) {
+  if (strcmp(WEB_PASSWORD, "changeme") == 0 || strlen(WEB_PASSWORD) < 8) return 403;
+  if (!request->authenticate(WEB_USER, WEB_PASSWORD)) return 401;
+  if (request->method() != HTTP_GET && !request->hasHeader("X-Web-UI")) return 403;
+  return 0;
+}
+
+// Runs before every page.
+void checkLogin(AsyncWebServerRequest *request, ArMiddlewareNext next) {
+  int code = whyRefused(request);
+  if (code == 0) next();
+  else if (code == 401) request->requestAuthentication();
+  else request->send(code, "text/plain", "Refused. Set your own WEB_PASSWORD (8 characters or more) in src/main.cpp and use the web page.");
+}
+
+// Creates the file with its header if it does not exist
+void createLogFile() {
+  if (SD.exists(currentFile)) return;
+  File file = SD.open(currentFile, FILE_WRITE);
+  if (file) {
+    file.println("Timestamp,Temperature,Humidity,Analog");
+    file.close();
+    Serial.println("📝 Created " + currentFile);
+  }
+}
+
+// Starts a new log file. The old one stays on the card as datalog_1.csv, datalog_2.csv and so on
+void startNewFile() {
+  int number = 1;
+  while (number < 1000 && SD.exists("/datalog_" + String(number) + ".csv")) number++;
+  String oldLog = "/datalog_" + String(number) + ".csv";
+  if (number == 1000 || !SD.rename(currentFile, oldLog)) {
+    Serial.println("❌ Could not put the old log away, so it stays in use");
+    return;
+  }
+  Serial.println("📦 The old log is now " + oldLog);
+  recordCount = 0;
+  createLogFile();
+}
 
 void initSDCard() {
   if (!SD.begin(SD_CS)) {
@@ -42,20 +100,28 @@ void initSDCard() {
   else if (cardType == CARD_SDHC) Serial.println("SDHC");
   else Serial.println("UNKNOWN");
   
-  // Create file with header if doesn't exist
-  if (!SD.exists(currentFile)) {
-    File file = SD.open(currentFile, FILE_WRITE);
-    if (file) {
-      file.println("Timestamp,Temperature,Humidity,Analog");
-      file.close();
-      Serial.println("📝 Created " + currentFile);
-    }
-  }
+  createLogFile();
+}
+
+// Date and time once the clock has been set over Wi-Fi. Before that, the seconds since the start
+String timestamp() {
+  time_t now = time(nullptr);
+  if (now < 1600000000) return "start+" + String(millis() / 1000) + "s";
+  struct tm parts;
+  localtime_r(&now, &parts);
+  char text[20];
+  strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", &parts);
+  return String(text);
+}
+
+void readSensor() {
+  lastTemp = dht.readTemperature();
+  lastHumidity = dht.readHumidity();
 }
 
 void logData() {
-  float temp = dht.readTemperature();
-  float humidity = dht.readHumidity();
+  float temp = lastTemp;
+  float humidity = lastHumidity;
   int analog = analogRead(34);
   
   if (isnan(temp) || isnan(humidity)) {
@@ -65,9 +131,9 @@ void logData() {
   
   File file = SD.open(currentFile, FILE_APPEND);
   if (file) {
-    unsigned long timestamp = millis() / 1000;
+    String when = timestamp();
     
-    file.print(timestamp);
+    file.print(when);
     file.print(",");
     file.print(temp, 2);
     file.print(",");
@@ -78,8 +144,8 @@ void logData() {
     file.close();
     recordCount++;
     
-    Serial.printf("📊 %lu | %.1f°C | %.1f%% | %d | Records: %d\n",
-      timestamp, temp, humidity, analog, recordCount);
+    Serial.printf("📊 %s | %.1f°C | %.1f%% | %d | Records: %d\n",
+      when.c_str(), temp, humidity, analog, recordCount);
   } else {
     Serial.println("❌ Failed to open file");
   }
@@ -112,22 +178,24 @@ button{background:#10b981;color:#fff;border:none;padding:15px 30px;margin:5px;fo
 </div>
 <button onclick="logNow()">📝 Log Now</button>
 <button class="download" onclick="download()">⬇️ Download CSV</button>
-<button class="delete" onclick="clearData()">🗑️ Clear Data</button>
+<button class="delete" onclick="clearData()">🗂️ Start New File</button>
 <script>
+const CHANGE={method:'POST',headers:{'X-Web-UI':'1'}};  // For requests that change something
+const show=(value,digits)=>value===null?'--':value.toFixed(digits);  // null: no reading
 function update(){
   fetch('/data').then(r=>r.json()).then(d=>{
-    document.getElementById('temp').textContent=d.temp.toFixed(1);
-    document.getElementById('humidity').textContent=d.humidity.toFixed(1);
+    document.getElementById('temp').textContent=show(d.temp,1);
+    document.getElementById('humidity').textContent=show(d.humidity,1);
     document.getElementById('records').textContent=d.records;
     document.getElementById('sdSize').textContent=d.sdSize;
     document.getElementById('uptime').textContent=d.uptime;
   });
 }
-function logNow(){fetch('/log').then(()=>update());}
+function logNow(){fetch('/log',CHANGE).then(()=>update());}
 function download(){window.location='/download';}
 function clearData(){
-  if(confirm('Clear all logged data?')){
-    fetch('/clear').then(()=>{alert('Data cleared!');update();});
+  if(confirm('Start a new log file? The old one stays on the card.')){
+    fetch('/clear',CHANGE).then(()=>update());
   }
 }
 setInterval(update,2000);
@@ -144,41 +212,43 @@ void setup() {
   
   WiFi.begin(ssid, password);  // Only for the web page. It connects in the background, logging does not wait for it
   
+  #ifdef ESP32
+    configTzTime(TIME_ZONE, "pool.ntp.org");
+  #else
+    configTime(TIME_ZONE, "pool.ntp.org");
+  #endif
+  
+  server.addMiddleware(checkLogin);
+  
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *r){ 
     r->send(200, "text/html", html); 
   });
   
   server.on("/data", HTTP_GET, [](AsyncWebServerRequest *r){
-    float temp = dht.readTemperature();
-    float humidity = dht.readHumidity();
+    float temp = lastTemp;
+    float humidity = lastHumidity;
     uint64_t cardSize = SD.cardSize() / (1024 * 1024);
     
-    String json = "{\"temp\":" + String(temp, 1) + 
-                  ",\"humidity\":" + String(humidity, 1) + 
+    String json = "{\"temp\":" + (isnan(temp) ? String("null") : String(temp, 1)) + 
+                  ",\"humidity\":" + (isnan(humidity) ? String("null") : String(humidity, 1)) + 
                   ",\"records\":" + String(recordCount) + 
                   ",\"sdSize\":" + String((unsigned long)cardSize) + 
                   ",\"uptime\":" + String(millis() / 1000) + "}";
     r->send(200, "application/json", json);
   });
   
-  server.on("/log", HTTP_GET, [](AsyncWebServerRequest *r){
-    logData();
-    r->send(200, "text/plain", "Logged");
+  server.on("/log", HTTP_POST, [](AsyncWebServerRequest *r){
+    logRequested = true;
+    r->send(202, "text/plain", "Logging");
   });
   
   server.on("/download", HTTP_GET, [](AsyncWebServerRequest *r){
     r->send(SD, currentFile, "text/csv");
   });
   
-  server.on("/clear", HTTP_GET, [](AsyncWebServerRequest *r){
-    SD.remove(currentFile);
-    recordCount = 0;
-    File file = SD.open(currentFile, FILE_WRITE);
-    if (file) {
-      file.println("Timestamp,Temperature,Humidity,Analog");
-      file.close();
-    }
-    r->send(200, "text/plain", "Cleared");
+  server.on("/clear", HTTP_POST, [](AsyncWebServerRequest *r){
+    clearRequested = true;
+    r->send(202, "text/plain", "Starting a new file");
   });
   
   server.begin();
@@ -192,6 +262,15 @@ void loop() {
   if (connected && !wasConnected) Serial.println("📱 Dashboard: http://" + WiFi.localIP().toString());
   wasConnected = connected;
   
+  if (clearRequested.exchange(false)) startNewFile();
+  
+  static unsigned long lastRead = 0;
+  if (millis() - lastRead >= 2000) {
+    lastRead = millis();
+    readSensor();
+  }
+  
+  if (logRequested.exchange(false)) logData();
   if (millis() - lastLog >= logInterval) {
     lastLog = millis();
     logData();

@@ -11,7 +11,7 @@ a simulator, and the other environments in `platformio.ini` were not built.
 - Logs a point every 5 seconds while moving faster than 1 km/h, also without Wi-Fi
 - Says so when the GPS signal is lost, and shows the last known position
 - Distance, top speed and altitude
-- GPX download at `/api/gpx`, reset at `/api/clear`
+- GPX download at `/api/gpx`, clear the track with the button on the page
 
 ## Parts and wiring
 
@@ -23,7 +23,7 @@ a simulator, and the other environments in `platformio.ini` were not built.
 
 ## Set up
 
-1. Set `WIFI_SSID` and `WIFI_PASSWORD` in `src/main.cpp`.
+1. Set `WIFI_SSID`, `WIFI_PASSWORD` and your own `WEB_PASSWORD` (8 characters or more) in `src/main.cpp`.
 2. Replace `YOUR_API_KEY` in the page with a Google Maps JavaScript API key.
 
 ```bash
@@ -36,6 +36,9 @@ Libraries, installed by PlatformIO: `mikalhart/TinyGPSPlus@^1.1.0`, `bblanchon/A
 
 ## Limits
 
-- The web page has no login: anyone on the same network can use it.
+- The web page asks for a login: user `admin`, with your `WEB_PASSWORD`. While that is still `changeme` or shorter than 8
+  characters, it refuses everything.
+- It uses plain HTTP. Someone who can record the traffic can reuse a login, so don't open it to the internet.
+- Scripts have to send a `POST` to `/api/clear` with the login and the header `X-Web-UI: 1`.
 - Up to 500 points, in RAM only: a reset loses the track.
 - The JSON and GPX replies are built in memory, so a full track may run out of heap.

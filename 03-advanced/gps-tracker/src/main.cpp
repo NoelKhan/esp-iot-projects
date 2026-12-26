@@ -20,10 +20,15 @@
 
 #include <ESPAsyncWebServer.h>
 #include <ArduinoJson.h>
+#include <atomic>
 
 // ============ CONFIGURATION ============
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+
+// Login for the web page. The page refuses everything until you set your own password (8 characters or more)
+const char* WEB_USER = "admin";
+const char* WEB_PASSWORD = "changeme";
 
 // GPS module (UART)
 #define GPS_RX 16
@@ -54,6 +59,7 @@ struct Location {
 Location trackPoints[MAX_TRACK_POINTS];
 int trackIndex = 0;
 int trackCount = 0;
+std::atomic<bool> clearRequested(false);  // The web page asks, loop() clears the track
 
 Location currentLocation;
 bool gpsFixed = false;
@@ -65,6 +71,25 @@ float maxSpeed = 0;
 float minAltitude = 99999;
 float maxAltitude = -99999;
 unsigned long tripStartTime = 0;
+
+// ============ LOGIN ============
+// Returns 0 if the request may go on, otherwise the HTTP code to refuse it with.
+// A request that changes something also needs the X-Web-UI header. Another website cannot add it, so it cannot use a
+// login that the browser remembers.
+int whyRefused(AsyncWebServerRequest *request) {
+  if (strcmp(WEB_PASSWORD, "changeme") == 0 || strlen(WEB_PASSWORD) < 8) return 403;
+  if (!request->authenticate(WEB_USER, WEB_PASSWORD)) return 401;
+  if (request->method() != HTTP_GET && !request->hasHeader("X-Web-UI")) return 403;
+  return 0;
+}
+
+// Runs before every page.
+void checkLogin(AsyncWebServerRequest *request, ArMiddlewareNext next) {
+  int code = whyRefused(request);
+  if (code == 0) next();
+  else if (code == 401) request->requestAuthentication();
+  else request->send(code, "text/plain", "Refused. Set your own WEB_PASSWORD (8 characters or more) in src/main.cpp and use the web page.");
+}
 
 // ============ GPS FUNCTIONS ============
 // Prototypes (Arduino generates these for .ino sketches)
@@ -222,6 +247,7 @@ const char index_html[] PROGMEM = R"rawliteral(
   </div>
   
   <script>
+    const CHANGE={method:'POST',headers:{'X-Web-UI':'1'}};  // For requests that change something
     let map, marker, polyline;
     
     function initMap() {
@@ -291,7 +317,7 @@ const char index_html[] PROGMEM = R"rawliteral(
     
     function clearTrack() {
       if (confirm('Clear track history?')) {
-        fetch('/api/clear').then(() => update());
+        fetch('/api/clear', CHANGE).then(() => update());
       }
     }
     
@@ -325,6 +351,8 @@ void setup() {
   tripStartTime = millis();
   
   // Web routes
+  server.addMiddleware(checkLogin);
+  
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
     request->send(200, "text/html", index_html);
   });
@@ -355,13 +383,9 @@ void setup() {
     request->send(200, "application/json", response);
   });
   
-  server.on("/api/clear", HTTP_GET, [](AsyncWebServerRequest *request){
-    trackIndex = 0;
-    trackCount = 0;
-    totalDistance = 0;
-    maxSpeed = 0;
-    tripStartTime = millis();
-    request->send(200, "text/plain", "OK");
+  server.on("/api/clear", HTTP_POST, [](AsyncWebServerRequest *request){
+    clearRequested = true;
+    request->send(202, "text/plain", "Clearing");
   });
   
   server.on("/api/gpx", HTTP_GET, [](AsyncWebServerRequest *request){
@@ -387,6 +411,14 @@ void setup() {
 
 // ============ LOOP ============
 void loop() {
+  if (clearRequested.exchange(false)) {
+    trackIndex = 0;
+    trackCount = 0;
+    totalDistance = 0;
+    maxSpeed = 0;
+    tripStartTime = millis();
+  }
+  
   updateGPS();
   
   // Say where the web page is each time Wi-Fi connects

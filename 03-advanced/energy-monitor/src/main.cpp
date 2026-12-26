@@ -17,10 +17,20 @@
 
 #include <ESPAsyncWebServer.h>
 #include <ArduinoJson.h>
+#include <Preferences.h>
+#include <atomic>
+#include <time.h>
 
 // ============ CONFIGURATION ============
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+
+// Login for resetting the totals. A reset is refused until you set your own password (8 characters or more)
+const char* WEB_USER = "admin";
+const char* WEB_PASSWORD = "changeme";
+
+// Your time zone: a day starts at midnight there. Sydney: "AEST-10AEDT,M10.1.0,M4.1.0/3"
+const char* TIME_ZONE = "UTC0";
 
 // Sensor Configuration
 #define CT_PIN 34           // ADC pin for CT clamp
@@ -50,7 +60,9 @@ struct EnergyData {
 
 float dailyEnergy = 0;
 float monthlyEnergy = 0;
-unsigned long lastDay = 0;
+int today = 0;  // For example 20261226, or 0 while the date is not known
+Preferences savedTotals;
+std::atomic<bool> resetRequested(false);  // The web page asks, loop() resets
 
 // ============ ENERGY CALCULATIONS ============
 void readEnergy() {
@@ -86,6 +98,55 @@ void readEnergy() {
     monthlyEnergy += kWh;
   }
   energy.lastUpdate = now;
+}
+
+// ============ DAYS AND MONTHS ============
+int currentDate() {
+  time_t now = time(nullptr);
+  if (now < 1600000000) return 0;  // The clock has not been set over Wi-Fi yet
+  struct tm parts;
+  localtime_r(&now, &parts);
+  return (parts.tm_year + 1900) * 10000 + (parts.tm_mon + 1) * 100 + parts.tm_mday;
+}
+
+void saveTotals() {
+  savedTotals.begin("energy", false);
+  savedTotals.putInt("date", today);
+  savedTotals.putFloat("day", dailyEnergy);
+  savedTotals.putFloat("month", monthlyEnergy);
+  savedTotals.end();
+}
+
+// Starts a new day or month when the date changes
+void checkDate() {
+  int date = currentDate();
+  if (date == 0 || date == today) return;
+  
+  if (today == 0) {
+    // The date has just become known: add what was saved earlier today or this month
+    savedTotals.begin("energy", false);
+    int savedDate = savedTotals.getInt("date", 0);
+    if (savedDate == date) dailyEnergy += savedTotals.getFloat("day", 0);
+    if (savedDate / 100 == date / 100) monthlyEnergy += savedTotals.getFloat("month", 0);
+    savedTotals.end();
+  } else {
+    Serial.println("📅 New day - resetting daily counter");
+    dailyEnergy = 0;
+    if (date / 100 != today / 100) monthlyEnergy = 0;
+  }
+  
+  today = date;
+  saveTotals();
+}
+
+void resetTotals() {
+  dailyEnergy = 0;
+  monthlyEnergy = 0;
+  energy.energy = 0;
+  savedTotals.begin("energy", false);
+  savedTotals.clear();
+  savedTotals.end();
+  Serial.println("🔄 Totals reset");
 }
 
 // ============ WEB INTERFACE ============
@@ -148,15 +209,15 @@ const char index_html[] PROGMEM = R"rawliteral(
       <div class="grid">
         <div class="stat-box">
           <div class="stat-value"><span id="daily">0</span> kWh</div>
-          <div class="stat-label">Today</div>
+          <div class="stat-label" id="dayLabel">Today</div>
         </div>
         <div class="stat-box">
           <div class="stat-value"><span id="monthly">0</span> kWh</div>
-          <div class="stat-label">This Month</div>
+          <div class="stat-label" id="monthLabel">This Month</div>
         </div>
       </div>
       <div class="cost">
-        <div>Estimated Cost Today</div>
+        <div>Estimated Cost <span id="costLabel">Today</span></div>
         <div class="cost-value">$<span id="cost">0.00</span></div>
       </div>
     </div>
@@ -176,6 +237,9 @@ const char index_html[] PROGMEM = R"rawliteral(
           document.getElementById('apparent').textContent = d.power.toFixed(0);
           document.getElementById('daily').textContent = d.dailyEnergy.toFixed(2);
           document.getElementById('monthly').textContent = d.monthlyEnergy.toFixed(2);
+          document.getElementById('dayLabel').textContent = d.dateKnown ? 'Today' : 'Since Start';
+          document.getElementById('monthLabel').textContent = d.dateKnown ? 'This Month' : 'Since Start';
+          document.getElementById('costLabel').textContent = d.dateKnown ? 'Today' : 'Since Start';
           document.getElementById('cost').textContent = (d.dailyEnergy * COST_PER_KWH).toFixed(2);
         });
     }
@@ -218,6 +282,12 @@ void setup() {
   }
   Serial.println("\n✅ Connected: " + WiFi.localIP().toString());
   
+  #ifdef ESP32
+    configTzTime(TIME_ZONE, "pool.ntp.org");
+  #else
+    configTime(TIME_ZONE, "pool.ntp.org");
+  #endif
+  
   // Web routes
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
     request->send(200, "text/html", index_html);
@@ -233,6 +303,7 @@ void setup() {
     doc["energy"] = energy.energy;
     doc["dailyEnergy"] = dailyEnergy;
     doc["monthlyEnergy"] = monthlyEnergy;
+    doc["dateKnown"] = today != 0;
     
     String response;
     serializeJson(doc, response);
@@ -240,10 +311,16 @@ void setup() {
   });
   
   server.on("/api/reset", HTTP_POST, [](AsyncWebServerRequest *request){
-    dailyEnergy = 0;
-    monthlyEnergy = 0;
-    energy.energy = 0;
-    request->send(200, "text/plain", "OK");
+    if (strcmp(WEB_PASSWORD, "changeme") == 0 || strlen(WEB_PASSWORD) < 8) {
+      request->send(403, "text/plain", "Refused. Set your own WEB_PASSWORD (8 characters or more) in src/main.cpp.");
+    } else if (!request->authenticate(WEB_USER, WEB_PASSWORD)) {
+      request->requestAuthentication();
+    } else if (!request->hasHeader("X-Web-UI")) {  // Another website cannot add this header
+      request->send(403, "text/plain", "Refused. Send the header X-Web-UI: 1.");
+    } else {
+      resetRequested = true;
+      request->send(202, "text/plain", "Resetting");
+    }
   });
   
   server.begin();
@@ -266,14 +343,13 @@ void loop() {
                   energy.powerFactor, energy.energy);
   }
   
-  // Reset daily at midnight (simple check)
-  unsigned long currentDay = millis() / 86400000;
-  if (currentDay != lastDay && lastDay != 0) {
-    Serial.println("📅 New day - resetting daily counter");
-    dailyEnergy = 0;
-    
-    // Reset monthly on 1st
-    // (In production, use RTC or NTP for proper date tracking)
+  if (resetRequested.exchange(false)) resetTotals();
+  checkDate();
+  
+  // Save every 10 minutes: a power cut costs little, and the flash memory lasts
+  static unsigned long lastSave = 0;
+  if (today != 0 && millis() - lastSave >= 600000) {
+    lastSave = millis();
+    saveTotals();
   }
-  lastDay = currentDay;
 }

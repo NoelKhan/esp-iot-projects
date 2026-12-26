@@ -22,6 +22,10 @@
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
+// Login for the web page. The page refuses everything until you set your own password (8 characters or more)
+const char* WEB_USER = "admin";
+const char* WEB_PASSWORD = "changeme";
+
 // IR receiver pin
 #define IR_RECEIVE_PIN 15
 
@@ -51,6 +55,25 @@ unsigned long lastReceiveTime = 0;
 
 bool learningMode = false;
 String learningName = "";
+
+// ============ LOGIN ============
+// Returns 0 if the request may go on, otherwise the HTTP code to refuse it with.
+// A request that changes something also needs the X-Web-UI header. Another website cannot add it, so it cannot use a
+// login that the browser remembers.
+int whyRefused(AsyncWebServerRequest *request) {
+  if (strcmp(WEB_PASSWORD, "changeme") == 0 || strlen(WEB_PASSWORD) < 8) return 403;
+  if (!request->authenticate(WEB_USER, WEB_PASSWORD)) return 401;
+  if (request->method() != HTTP_GET && !request->hasHeader("X-Web-UI")) return 403;
+  return 0;
+}
+
+// Runs before every page.
+void checkLogin(AsyncWebServerRequest *request, ArMiddlewareNext next) {
+  int code = whyRefused(request);
+  if (code == 0) next();
+  else if (code == 401) request->requestAuthentication();
+  else request->send(code, "text/plain", "Refused. Set your own WEB_PASSWORD (8 characters or more) in src/main.cpp and use the web page.");
+}
 
 // ============ IR DECODING ============
 const char* getProtocolName(uint8_t protocol) {
@@ -208,6 +231,7 @@ const char index_html[] PROGMEM = R"rawliteral(
   </div>
   
   <script>
+    const CHANGE={method:'POST',headers:{'X-Web-UI':'1'}};  // For requests that change something
     let learning = false;
     
     function startLearning() {
@@ -217,7 +241,7 @@ const char index_html[] PROGMEM = R"rawliteral(
         return;
       }
       
-      fetch('/api/learn?name=' + encodeURIComponent(name))
+      fetch('/api/learn?name=' + encodeURIComponent(name), CHANGE)
         .then(r => {
           if (!r.ok) return r.text().then(alert);
           learning = true;
@@ -228,12 +252,12 @@ const char index_html[] PROGMEM = R"rawliteral(
     
     function clearAll() {
       if (confirm('Delete all learned commands?')) {
-        fetch('/api/clear').then(() => update());
+        fetch('/api/clear', CHANGE).then(() => update());
       }
     }
     
     function deleteCmd(index) {
-      fetch('/api/delete?index=' + index).then(() => update());
+      fetch('/api/delete?index=' + index, CHANGE).then(() => update());
     }
     
     function update() {
@@ -307,6 +331,8 @@ void setup() {
   Serial.println("\n✅ Connected: " + WiFi.localIP().toString());
   
   // Web routes
+  server.addMiddleware(checkLogin);
+  
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
     request->send(200, "text/html", index_html);
   });
@@ -335,7 +361,7 @@ void setup() {
     request->send(200, "application/json", response);
   });
   
-  server.on("/api/learn", HTTP_GET, [](AsyncWebServerRequest *request){
+  server.on("/api/learn", HTTP_POST, [](AsyncWebServerRequest *request){
     if (freeSlot() < 0) {
       request->send(409, "text/plain", "The list is full, delete a command first");
       return;
@@ -348,12 +374,12 @@ void setup() {
     request->send(200, "text/plain", "OK");
   });
   
-  server.on("/api/clear", HTTP_GET, [](AsyncWebServerRequest *request){
+  server.on("/api/clear", HTTP_POST, [](AsyncWebServerRequest *request){
     clearCommands();
     request->send(200, "text/plain", "OK");
   });
   
-  server.on("/api/delete", HTTP_GET, [](AsyncWebServerRequest *request){
+  server.on("/api/delete", HTTP_POST, [](AsyncWebServerRequest *request){
     if (request->hasParam("index")) {
       int index = request->getParam("index")->value().toInt();
       deleteCommand(index);
